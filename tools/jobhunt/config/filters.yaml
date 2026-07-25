@@ -1,0 +1,51 @@
+# Tunable thresholds for the hard filters (spec §3). Phase 2 consumes these;
+# Phase 0/1 only load and validate them so tuning never requires a code change.
+
+comp:
+  target_total_comp: 220000   # what we're aiming for
+  reject_below: 190000        # reject only if a PUBLISHED range's upper bound is under this
+  currency: USD
+
+freshness:
+  max_age_days: 45
+
+location:
+  home_metro: "Houston"
+  home_metro_aliases:
+    - houston
+    - the woodlands
+    - sugar land
+    - katy
+    - pasadena, tx
+    - baytown
+    - spring, tx
+    - deer park, tx
+    - league city
+  remote_ok: true
+  remote_country: US
+  # Remote roles pinned to a timezone that excludes US Central are kept but flagged.
+  home_timezones:
+    - central
+    - cst
+    - cdt
+    - ct
+  reject_hybrid_outside_home_metro: true
+
+seniority:
+  accept:
+    - senior
+    - staff
+    - principal
+    - lead
+    - manager
+    - director
+  reject:
+    - intern
+    - entry
+    - junior
+    - associate
+    - vp
+    - vice president
+    - svp
+    - evp
+    - chief

@@ -1,0 +1,468 @@
+# Company registry (spec §6).
+#
+# TRUST NOTE — READ BEFORE RUNNING:
+# `token_verified: false` means nobody has confirmed that this ATS token actually
+# belongs to this employer. A wrong token returns *another company's* jobs, which
+# silently poisons the digest (spec §13). Every token below was seeded from memory,
+# NOT from a live API call — the build environment had no egress to ATS hosts.
+#
+# Run `jobhunt sources check --record` on a machine with network access. It fetches
+# each board's own metadata, shows you the board name next to the configured company
+# name, and only then writes `token_verified: true` back into this file. Until that
+# happens, `jobhunt run` still fetches, but every posting is stored and rendered with
+# an "unverified source" flag.
+#
+# Fields:
+#   name              display name
+#   ats               greenhouse | lever | ashby | smartrecruiters | workable | workday | unknown
+#   token             ATS board token (tenant/site for workday)
+#   category          ai_saas | operator_oem | startup | consulting
+#   domain_relevance  0-1, how well this employer maps to the profile's verticals
+#   enabled           false = skipped by `run`
+#   token_verified    true only after `sources check --record` confirmed board identity
+#   notes             free text
+
+companies:
+  # ---- Phase 1 targets: Greenhouse, AI/SaaS vendors ----
+  - name: Cognite
+    ats: greenhouse
+    token: cognite
+    category: ai_saas
+    domain_relevance: 1.0
+    enabled: true
+    token_verified: false
+    notes: "Industrial DataOps; oil & gas + power heavy. Core target."
+
+  - name: Samsara
+    ats: greenhouse
+    token: samsara
+    category: ai_saas
+    domain_relevance: 0.7
+    enabled: true
+    token_verified: false
+    notes: "Connected operations; industrial/fleet rather than process."
+
+  - name: DataRobot
+    ats: greenhouse
+    token: datarobot
+    category: ai_saas
+    domain_relevance: 0.6
+    enabled: true
+    token_verified: false
+    notes: "Enterprise AI platform; energy vertical exists but is not the center."
+
+  - name: Databricks
+    ats: greenhouse
+    token: databricks
+    category: ai_saas
+    domain_relevance: 0.8
+    enabled: true
+    token_verified: false
+    notes: "Energy & manufacturing vertical teams; look for industry solutions roles."
+
+  - name: Palantir
+    ats: greenhouse
+    token: palantir
+    category: ai_saas
+    domain_relevance: 0.8
+    enabled: false
+    token_verified: false
+    notes: "Deployment Strategist roles fit; many reqs are clearance-gated. Enable after verifying token."
+
+  - name: Domino Data Lab
+    ats: greenhouse
+    token: dominodatalab
+    category: ai_saas
+    domain_relevance: 0.6
+    enabled: false
+    token_verified: false
+    notes: "Token is a guess — verify before enabling."
+
+  - name: Augury
+    ats: greenhouse
+    token: augury
+    category: ai_saas
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Machine health / reliability AI. Token is a guess — verify before enabling."
+
+  # ---- Registry worklist: ATS not yet resolved (Phase 3) ----
+  # Left disabled with ats: unknown rather than guessed, per spec §13.
+  - name: AspenTech
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: AVEVA
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Seeq
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Direct tool overlap on the resume. Resolve ATS in Phase 3."
+
+  - name: TrendMiner
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Uptake
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Avathon
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Formerly SparkCognition. Resolve ATS in Phase 3."
+
+  - name: Falkonry
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 0.8
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Amperon
+    ats: unknown
+    token: null
+    category: startup
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Houston-founded power forecasting. Resolve ATS in Phase 3."
+
+  - name: Validere
+    ats: unknown
+    token: null
+    category: startup
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Emissions/measurement for O&G — strong Subpart W overlap. Resolve ATS in Phase 3."
+
+  - name: Monolith AI
+    ats: unknown
+    token: null
+    category: startup
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Snowflake
+    ats: unknown
+    token: null
+    category: ai_saas
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "Manufacturing/energy vertical. Resolve ATS in Phase 3."
+
+  - name: Crusoe
+    ats: unknown
+    token: null
+    category: startup
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Baker Hughes
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Cordant / Bently Nevada. Likely Workday — resolve tenant+site in Phase 3."
+
+  - name: SLB
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Houston HQ presence. Resolve ATS in Phase 3."
+
+  - name: Halliburton
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Houston. Resolve ATS in Phase 3."
+
+  - name: Honeywell
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Connected/Forge. Likely Workday — resolve tenant+site in Phase 3."
+
+  - name: Emerson
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Likely Workday. Resolve in Phase 3."
+
+  - name: GE Vernova
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Grid / GridOS — direct T&D overlap. Likely Workday. Resolve in Phase 3."
+
+  - name: Siemens Energy
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Hitachi Energy
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Transformers / grid — direct overlap. Resolve ATS in Phase 3."
+
+  - name: Schneider Electric
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Acquired Cognite (per brief) — watch for org changes. Resolve ATS in Phase 3."
+
+  - name: Prolec GE
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Transformers, Monterrey/Houston footprint. Resolve ATS in Phase 3."
+
+  - name: ABB
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Rockwell Automation
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Air Products
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Industrial gas. Likely Workday. Resolve in Phase 3."
+
+  - name: Linde
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Industrial gas. Resolve ATS in Phase 3."
+
+  - name: Air Liquide
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Industrial gas, Houston US HQ. Resolve ATS in Phase 3."
+
+  - name: Freeport-McMoRan
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Mining & metals. Resolve ATS in Phase 3."
+
+  - name: Nucor
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Metals. Resolve ATS in Phase 3."
+
+  - name: Cleveland-Cliffs
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 0.9
+    enabled: false
+    token_verified: false
+    notes: "Metals. Resolve ATS in Phase 3."
+
+  - name: ExxonMobil
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Former employer — Houston/Spring campus. Resolve ATS in Phase 3."
+
+  - name: Shell
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Chevron
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Houston HQ. Resolve ATS in Phase 3."
+
+  - name: ConocoPhillips
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Houston HQ. Resolve ATS in Phase 3."
+
+  - name: bp
+    ats: unknown
+    token: null
+    category: operator_oem
+    domain_relevance: 1.0
+    enabled: false
+    token_verified: false
+    notes: "Houston US HQ. Resolve ATS in Phase 3."
+
+  - name: Accenture
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "Industry X only. Resolve ATS in Phase 3."
+
+  - name: Deloitte
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "Energy & industrials AI practice only. Resolve ATS in Phase 3."
+
+  - name: McKinsey
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "QuantumBlack. Resolve ATS in Phase 3."
+
+  - name: BCG X
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.7
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Capgemini
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.6
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: Slalom
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.6
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."
+
+  - name: EY
+    ats: unknown
+    token: null
+    category: consulting
+    domain_relevance: 0.6
+    enabled: false
+    token_verified: false
+    notes: "Resolve ATS in Phase 3."

@@ -1,0 +1,69 @@
+# Role families (spec §4). Title regexes are matched case-insensitively against the
+# posting title. Classification is title-regex first; ambiguous titles fall back to
+# an LLM call on the description (Phase 4).
+
+families:
+  - key: customer_success
+    label: "Enterprise / Strategic Customer Success"
+    weight: 1.0
+    priority: 1
+    title_patterns:
+      - '\b(strategic|enterprise|principal|senior|sr\.?|lead)\s+(customer\s+success|csm)\b'
+      - '\bcustomer\s+success\s+(manager|director|architect|lead|principal)\b'
+      - '\btechnical\s+account\s+manager\b'
+      - '\b(value\s+realization|adoption)\s+(lead|manager|director)\b'
+      - '\bdirector,?\s+customer\s+success\b'
+
+  - key: industry_solutions
+    label: "Industry Solutions / Value Engineering"
+    weight: 1.0
+    priority: 2
+    title_patterns:
+      - '\bindustry\s+(solutions?|principal)\b'
+      - '\b(principal\s+)?value\s+(engineer|consultant|advisor)\b'
+      - '\bbusiness\s+value\s+(services|consultant|manager)\b'
+      - '\bsolutions?\s+(lead|leader|principal|director)\b'
+      - '\bsolutions?\s+consultant\b'
+      - '\bdeployment\s+strategist\b'
+      - '\bdomain\s+(sme|expert|specialist)\b'
+      - '\b(subject\s+matter\s+expert)\b'
+
+  - key: program_product
+    label: "Technical Program / Product Management"
+    weight: 0.9
+    priority: 3
+    title_patterns:
+      - '\btechnical\s+program\s+manager\b'
+      - '\b(sr\.?|senior|principal|staff|lead|group)\s+(technical\s+)?(program|product)\s+manager\b'
+      - '\bprogram\s+manager\b'
+      - '\bproduct\s+manager\b'
+      - '\bproduct\s+lead\b'
+
+  - key: deprioritized_technical
+    label: "Sales Engineering / Solutions Architecture (code-heavy skew)"
+    weight: 0.5
+    priority: 4
+    title_patterns:
+      - '\bsales\s+engineer\b'
+      - '\bsolutions?\s+architect\b'
+      - '\bforward[\s-]deployed\s+engineer\b'
+      - '\bpre[\s-]?sales\s+engineer\b'
+
+# Phrases that signal the job is really a software-development role (spec §7.1 penalty).
+dev_heavy_signals:
+  - "own the codebase"
+  - "ship production code"
+  - "production code"
+  - "on-call rotation"
+  - "design and implement services"
+  - "write clean, maintainable code"
+  - "software development lifecycle ownership"
+  - "code reviews"
+  - "microservices"
+  - "ci/cd pipelines"
+
+clearance_signals:
+  - "security clearance"
+  - "ts/sci"
+  - "secret clearance"
+  - "polygraph"

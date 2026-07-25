@@ -1,0 +1,20 @@
+# Secrets and personal data — this repo is a PUBLIC GitHub Pages site.
+.env
+config/resume.md
+
+# Runtime state and output (never commit — digests contain personal job search data)
+data/
+.cache/
+digests/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/

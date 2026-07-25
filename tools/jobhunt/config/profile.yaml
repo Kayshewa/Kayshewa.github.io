@@ -1,0 +1,32 @@
+identity:
+  years_experience: 8
+  current_role: "Senior Industry Solutions Leader, C3.ai"
+  location: "Houston, TX"
+  degree: "BS Chemical Engineering, University of Houston"
+
+domains:            # industry verticals — SME level
+  - oil & gas
+  - mining & metals
+  - transformers / power & grid (T&D)
+  - industrial gas
+  - chemicals / downstream refining
+
+strengths:
+  - enterprise customer-facing solution leadership
+  - translating data science for operations & engineering audiences
+  - product roadmap influence
+  - environmental / regulatory compliance (Subpart W, GHG, Clean Water Act)
+  - pre- and post-sales technical enablement
+
+technical_fluency:  # comfortable, but NOT seeking a dev role
+  - Python (sklearn, TensorFlow, pandas, Plotly)
+  - SQL
+  - PowerBI
+  - Seeq / Seeq Data Labs
+  - HTML/CSS/JS
+
+anti_targets:
+  - production software engineering ownership
+  - roles where >40% of the job is writing/shipping code
+  - roles requiring active security clearance
+  - relocation outside Houston metro

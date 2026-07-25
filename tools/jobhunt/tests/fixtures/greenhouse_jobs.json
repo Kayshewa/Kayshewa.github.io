@@ -1,0 +1,82 @@
+{
+  "jobs": [
+    {
+      "id": 4100001,
+      "internal_job_id": 3100001,
+      "title": "Principal Value Engineer, Energy",
+      "updated_at": "2026-07-18T14:02:11-04:00",
+      "first_published": "2026-07-10T09:00:00-04:00",
+      "requisition_id": "R-2291",
+      "absolute_url": "https://boards.greenhouse.io/examplecorp/jobs/4100001",
+      "location": { "name": "Houston, TX" },
+      "offices": [{ "id": 11, "name": "Houston", "location": "Houston, TX" }],
+      "departments": [{ "id": 21, "name": "Value Engineering", "child_ids": [], "parent_id": null }],
+      "company_name": "Example Corp",
+      "content": "&lt;p&gt;&lt;strong&gt;About the role&lt;/strong&gt;&lt;/p&gt;&lt;p&gt;You will partner with upstream oil &amp;amp; gas operators to quantify the business value of our industrial AI platform.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Build value models with engineering and operations stakeholders&lt;/li&gt;&lt;li&gt;Travel up to 25%&lt;/li&gt;&lt;/ul&gt;",
+      "pay_input_ranges": [
+        { "min_cents": 21000000, "max_cents": 26000000, "currency_type": "USD", "title": "Base" }
+      ]
+    },
+    {
+      "id": 4100002,
+      "internal_job_id": 3100002,
+      "title": "Sr. Customer Success Manager - Remote (US)",
+      "updated_at": "2026-07-20T11:30:00-04:00",
+      "first_published": "2026-07-15T08:00:00-04:00",
+      "requisition_id": "R-2304",
+      "absolute_url": "https://boards.greenhouse.io/examplecorp/jobs/4100002",
+      "location": { "name": "Remote - United States" },
+      "offices": [{ "id": 12, "name": "Remote", "location": "Remote" }],
+      "departments": [{ "id": 22, "name": "Customer Success", "child_ids": [], "parent_id": null }],
+      "company_name": "Example Corp",
+      "content": "&lt;p&gt;Own adoption and renewal for our largest utility accounts.&lt;/p&gt;",
+      "pay_input_ranges": []
+    },
+    {
+      "id": 4100003,
+      "internal_job_id": 3100003,
+      "title": "Senior Customer Success Manager (R-2304)",
+      "updated_at": "2026-07-20T11:31:00-04:00",
+      "first_published": "2026-07-15T08:05:00-04:00",
+      "requisition_id": "R-2304",
+      "absolute_url": "https://boards.greenhouse.io/examplecorp/jobs/4100003",
+      "location": { "name": "Remote (USA)" },
+      "offices": [],
+      "departments": [{ "id": 22, "name": "Customer Success", "child_ids": [], "parent_id": null }],
+      "company_name": "Example Corp",
+      "content": "&lt;p&gt;Duplicate cross-post of the same requisition.&lt;/p&gt;"
+    },
+    {
+      "id": 4100004,
+      "internal_job_id": 3100004,
+      "title": "Staff Technical Program Manager, Grid Deployments",
+      "updated_at": "2026-07-22T16:45:00-04:00",
+      "first_published": null,
+      "requisition_id": null,
+      "absolute_url": "https://boards.greenhouse.io/examplecorp/jobs/4100004",
+      "location": null,
+      "offices": [{ "id": 13, "name": "Austin", "location": "Austin, TX" }],
+      "departments": [{ "id": 23, "name": "Program Management", "child_ids": [], "parent_id": null }],
+      "company_name": "Example Corp",
+      "content": "&lt;p&gt;Drive transformer and T&amp;amp;D deployment programs.&lt;/p&gt;",
+      "pay_input_ranges": [
+        { "min_cents": 19500000, "max_cents": null, "currency_type": "USD", "title": "Base" }
+      ]
+    },
+    {
+      "id": 4100005,
+      "internal_job_id": 3100005,
+      "title": "Software Engineer II, Platform",
+      "updated_at": "2026-07-01T10:00:00-04:00",
+      "first_published": "2026-06-28T10:00:00-04:00",
+      "requisition_id": "R-2210",
+      "absolute_url": "https://boards.greenhouse.io/examplecorp/jobs/4100005",
+      "location": { "name": "San Francisco, CA" },
+      "offices": [{ "id": 14, "name": "San Francisco", "location": "San Francisco, CA" }],
+      "departments": [{ "id": 24, "name": "Engineering", "child_ids": [], "parent_id": null }],
+      "company_name": "Example Corp",
+      "content": "&lt;p&gt;Ship production code and own the codebase for our ingestion services.&lt;/p&gt;"
+    }
+  ],
+  "meta": { "total": 5 }
+}

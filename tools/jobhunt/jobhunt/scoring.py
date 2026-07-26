@@ -15,6 +15,7 @@ a number you can't act on.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .classify import SeniorityLevel
@@ -36,6 +37,29 @@ CLEARANCE_PENALTY = -10
 
 #: Postings at or above this rule score proceed to the LLM stage (spec §7.1).
 LLM_STAGE_THRESHOLD = 60
+
+#: The gate for a posting whose title the rules could not classify.
+#:
+#: A flat gate quietly excludes exactly the postings Stage 2 exists to judge. An
+#: unclassifiable title scores 0/30 on role, so its ceiling is 70 and it needs 60 of
+#: those remaining 70 to qualify — near-perfect domain, comp, location, and seniority.
+#: In practice a "Principal Consultant" or "Field CTO" with a description full of
+#: relevant work lands in the 35-55 band and is never read by anything that could tell
+#: what it actually is.
+#:
+#: 40 is low enough to catch a posting carrying real domain signal and high enough to
+#: exclude the ones that are merely undated and unlocated. These stay sorted below
+#: clear matches, so a ``--max-llm-calls`` cap spends on certainties first.
+AMBIGUOUS_LLM_STAGE_THRESHOLD = 40
+
+
+def llm_stage_threshold(flags: Sequence[str]) -> int:
+    """The Stage 2 gate this posting has to clear, given what the rules could tell."""
+    return (
+        AMBIGUOUS_LLM_STAGE_THRESHOLD
+        if "needs_classification" in flags
+        else LLM_STAGE_THRESHOLD
+    )
 
 
 @dataclass(slots=True)
@@ -69,7 +93,7 @@ class ScoreBreakdown:
 
     @property
     def proceeds_to_llm(self) -> bool:
-        return self.total >= LLM_STAGE_THRESHOLD
+        return self.total >= llm_stage_threshold(self.flags)
 
     def explain(self) -> str:
         lines = [

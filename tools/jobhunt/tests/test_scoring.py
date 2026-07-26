@@ -8,11 +8,14 @@ from jobhunt.config import Config
 from jobhunt.filters import apply_filters
 from jobhunt.models import CompRange, CompSource, Posting
 from jobhunt.scoring import (
+    AMBIGUOUS_LLM_STAGE_THRESHOLD,
     CLEARANCE_PENALTY,
+    Component,
     DEV_HEAVY_PENALTY,
     LLM_STAGE_THRESHOLD,
-    TRAVEL_PENALTY,
     ScoreBreakdown,
+    TRAVEL_PENALTY,
+    llm_stage_threshold,
     rule_score,
 )
 
@@ -290,3 +293,30 @@ def test_threshold_gates_the_llm_stage(config: Config) -> None:
         description_text="Build demos and proofs of concept for prospects.",
     )
     assert not breakdown(weak, config, relevance=0.3).proceeds_to_llm
+
+
+# ---- the Stage 2 gate ------------------------------------------------------
+
+
+def test_a_clear_match_uses_the_normal_gate() -> None:
+    assert llm_stage_threshold([]) == LLM_STAGE_THRESHOLD
+    assert llm_stage_threshold(["undated", "unverified_source"]) == LLM_STAGE_THRESHOLD
+
+
+def test_an_unclassifiable_title_gets_a_lower_gate() -> None:
+    """The rules gave it 0/30 on role, so 60 would be an impossible bar."""
+    assert llm_stage_threshold(["needs_classification"]) == AMBIGUOUS_LLM_STAGE_THRESHOLD
+    assert AMBIGUOUS_LLM_STAGE_THRESHOLD < LLM_STAGE_THRESHOLD
+
+
+def test_the_gate_reads_the_breakdown_flags() -> None:
+    scored = ScoreBreakdown(
+        components=[Component("domain", 45, 100, "")],
+        flags=["needs_classification"],
+    )
+    assert scored.total == 45
+    assert scored.proceeds_to_llm is True
+
+    classified = ScoreBreakdown(components=[Component("domain", 45, 100, "")])
+    assert classified.total == 45
+    assert classified.proceeds_to_llm is False

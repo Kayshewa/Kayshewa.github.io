@@ -23,6 +23,12 @@ mechanisms enforce that:
    each board who it belongs to and compares that to the registry. Until a token passes,
    every posting from it carries an `unverified_source` flag.
 3. **Loud failure.** A dead source produces a warning and a non-zero exit, never silence.
+   A board that returns 200 and *zero jobs* after previously returning jobs is treated
+   as suspicious too — that's what a renamed JSON key looks like from the outside, and
+   it would otherwise read as a clean run.
+4. **Links checked in the run that surfaces them.** Every link about to appear in the
+   digest is verified live. One that doesn't resolve is marked `[unverified]` rather
+   than dropped — the role is still real, only the URL is doubtful.
 
 ## Install
 
@@ -84,11 +90,13 @@ output; it prints the name each board reports for itself and only writes
 ```
 jobhunt run [--dry-run] [--company NAME]... [--no-cache] [--limit N]
             [--min-score N] [--explain] [--show-rejected] [--include-seen]
-            [--no-llm] [--max-llm-calls N] [--no-closure-check] [--format md|html]
+            [--no-llm] [--max-llm-calls N] [--no-closure-check] [--no-link-check]
+            [--format md|html]
 jobhunt companies list [--enabled-only] [--ats ATS]
 jobhunt companies add NAME --ats ATS [--token T] [--category C] [--relevance R]
 jobhunt companies verify NAME [--board-name N]
 jobhunt companies disable NAME
+jobhunt companies discover [NAME]... [--all-unresolved] [--careers-url URL] [--ats ATS]
 jobhunt sources check [--record] [--no-cache]
 jobhunt db init | stats | postings [--company NAME] [--limit N]
 jobhunt digest latest | list | show DATE
@@ -135,6 +143,7 @@ scheduled task.
 cli.py         Click commands
 pipeline.py    fetch → normalize → filter → score → store; one source failing degrades the run
 digest.py      surfacing rules and the Markdown/HTML render
+discover.py    proposes ATS tokens from careers pages or slug probes; never records one
 llm.py         Stage 2 fit assessment and comp estimation; failure degrades to rule scores
 filters.py     the five hard filters, each a pure predicate
 scoring.py     the Stage 1 rule score, with a per-component explanation
@@ -184,16 +193,48 @@ Penalties: −15 development ownership, −10 travel over 50%, −10 clearance r
 
 ### Stage 2, and what happens when it isn't available
 
-Roles scoring ≥60 go to Claude Sonnet 5 for a fit assessment returned as strict JSON:
+Roles scoring ≥60 — or ≥40 when the title was too vague for the rules to classify —
+go to Claude Sonnet 5 for a fit assessment returned as strict JSON:
 a 0-100 fit score, "why it fits" lines, watch-outs, and — only when the model can name
 a concrete basis — a comp estimate. The final score is `0.4 × rule + 0.6 × llm`.
 
 Anything ≥70 is surfaced; 60-69 lands on a watch list. Cap spend with
 `--max-llm-calls N`; the run warns if projected cost passes $3.
 
+The split gate matters more than it looks. An unclassifiable title forfeits all 30 role
+points, so a flat 60 would demand near-perfect domain, comp, location *and* seniority —
+which means the postings Stage 2 exists to judge were the ones it never saw. Under
+`--max-llm-calls` these still sort below clear matches, so a cap spends on certainties
+first.
+
 A missing API key, a transport error, or unparseable JSON never aborts the run — the
 posting keeps its rule score, picks up an `llm_failed` flag, and the digest still gets
 written. A missing assessment is a smaller loss than a missing digest.
+
+## Resolving ATS tokens
+
+Most of the watchlist can't be fetched because its ATS token is unknown. `discover`
+proposes candidates and shows the evidence behind each; it never writes.
+
+```bash
+# Best evidence: read the employer's own careers page for an ATS link.
+uv run jobhunt companies discover "Baker Hughes" --careers-url https://.../careers
+
+# Weaker: derive slug candidates and ask each ATS who owns them.
+uv run jobhunt companies discover "Baker Hughes"
+
+# Work through the backlog.
+uv run jobhunt companies discover --all-unresolved --limit 10
+```
+
+Each proposal prints the `companies add` command that would accept it. A board whose
+reported owner doesn't match is shown as a rejection, not a proposal — and name
+matching is strict, so `Delta` cannot claim Delta Air Lines. Workday is never probed:
+its token carries a tenant, a data centre, and a site, none of which are guessable, so
+it resolves from a careers page or not at all.
+
+Accepting a proposal doesn't make it trusted. `sources check --record` is still the
+only thing that sets `token_verified`.
 
 ## Scheduling
 
@@ -233,7 +274,7 @@ Two things are built but unproven, and both need a networked machine:
 - **No ATS token is verified.** All 49 registry entries carry `token_verified: false`,
   and 42 of them have `ats: unknown` — including every operator and OEM, which are the
   strongest Houston and domain matches. Resolving those boards is the highest-value
-  next step.
+  next step, and `companies discover --all-unresolved` is the tool for it.
 - **Fixtures were hand-authored, not recorded.** `tests/fixtures/README.md` has the
   `curl` commands to re-record them against live responses. Until then the adapters are
   tested against my reading of each API, not the API itself.

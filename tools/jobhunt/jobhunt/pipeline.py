@@ -17,7 +17,7 @@ from .llm import LLMAssessment, LLMClient, final_score
 from .logging import get_logger
 from .models import Company, CompSource, Posting, PostingStatus, RunStats, SourceHealth
 from .normalize import to_posting
-from .scoring import LLM_STAGE_THRESHOLD, ScoreBreakdown, rule_score
+from .scoring import ScoreBreakdown, llm_stage_threshold, rule_score
 from .sources import adapter_for
 from .sources.base import SourceDegraded, SourceError
 
@@ -194,7 +194,7 @@ def assess(
     llm: LLMClient,
     config: Config,
     *,
-    threshold: int = LLM_STAGE_THRESHOLD,
+    threshold: int | None = None,
     max_calls: int | None = None,
     estimate_comp: bool = True,
 ) -> None:
@@ -202,8 +202,20 @@ def assess(
 
     Mutates ``result`` in place. Cheap deterministic scoring has already gated this,
     so only the survivors cost money; ``max_calls`` bounds the bill further.
+
+    The gate is per-posting rather than flat: a title the rules couldn't classify
+    forfeits all 30 role points, so judging it by the same number as a clear match
+    would exclude precisely the postings that need reading. ``threshold`` overrides
+    both gates, for callers that want one fixed number.
     """
-    candidates = [item for item in result.scored if item.breakdown.total >= threshold]
+    candidates = [
+        item
+        for item in result.scored
+        if item.breakdown.total
+        >= (threshold if threshold is not None else llm_stage_threshold(item.breakdown.flags))
+    ]
+    # Clear matches first, so a --max-llm-calls cap spends on certainties before it
+    # spends on postings we're only curious about.
     candidates.sort(key=lambda item: item.breakdown.total, reverse=True)
 
     if max_calls is not None:

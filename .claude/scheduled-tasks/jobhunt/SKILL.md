@@ -42,7 +42,11 @@ Carry these through exactly as printed, every time they appear:
 
 - **`[est.]`** on any comp figure. It marks a number the employer did not publish. Never
   drop the marker, never round the number, never restate an estimate as a fact.
-- **`[unverified]`** on a link the run could not confirm was live.
+- **`[unverified]`** on a link the run could not confirm was live. Say it plainly —
+  the role is real but the URL may have moved.
+- **"degraded"** in the source-health block. A board that returned nothing after
+  previously returning jobs may have broken rather than emptied, so the digest is
+  probably missing that employer.
 - **`unverified_source`** / "unverified ATS tokens" warnings. These mean a board's
   identity was never confirmed, so its postings could belong to a different employer.
 - Any **caveat lines** under a role (approximate posting date, missing location, vague

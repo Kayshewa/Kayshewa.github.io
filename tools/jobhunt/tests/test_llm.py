@@ -22,8 +22,10 @@ from jobhunt.llm import (
     final_score,
     strip_fences,
 )
-from jobhunt.models import CompRange, CompSource, Posting
-from jobhunt.scoring import ScoreBreakdown, rule_score
+from jobhunt.models import ATS, Company, CompRange, CompSource, Posting
+from jobhunt.pipeline import CollectionResult, ScoredPosting
+from jobhunt.pipeline import assess as pipeline_assess
+from jobhunt.scoring import Component, ScoreBreakdown, rule_score
 
 NOW = datetime(2026, 7, 25, 12, 0, tzinfo=timezone.utc)
 
@@ -378,3 +380,78 @@ def test_usage_tracked_across_calls(config: Config) -> None:
 def test_assessment_model_rejects_extra_fields() -> None:
     with pytest.raises(Exception):
         LLMAssessment.model_validate({**GOOD_JSON, "sneaky": "value"})
+
+
+# ---- the Stage 2 gate, end to end ----------------------------------------
+
+
+def scored_at(points: int, config: Config, *, flags: list[str] | None = None) -> ScoredPosting:
+    """A ScoredPosting pinned to an exact rule score, for gate tests."""
+    post = posting()
+    report = apply_filters(post, config, now=NOW)
+    breakdown = ScoreBreakdown(
+        components=[Component("domain", points, 100, "fixed for test")],
+        flags=list(flags or []),
+    )
+    return ScoredPosting(
+        posting=post,
+        report=report,
+        breakdown=breakdown,
+        company=Company(name="Example Corp", ats=ATS.GREENHOUSE, token="examplecorp"),
+    )
+
+
+def test_a_low_scoring_clear_match_is_not_assessed(config: Config) -> None:
+    result = CollectionResult(scored=[scored_at(45, config)])
+    client = client_for()  # no queued responses: any call would fail the test
+
+    pipeline_assess(result, client, config, estimate_comp=False)
+
+    assert fake_calls(client) == []
+    assert result.scored[0].assessment is None
+
+
+def test_an_ambiguous_title_at_the_same_score_is_assessed(config: Config) -> None:
+    """The point of the split gate: this is the posting only the model can judge."""
+    result = CollectionResult(scored=[scored_at(45, config, flags=["needs_classification"])])
+    client = client_for(text_response(GOOD_JSON))
+
+    pipeline_assess(result, client, config, estimate_comp=False)
+
+    assert len(fake_calls(client)) == 1
+    assert result.scored[0].assessment is not None
+
+
+def test_an_ambiguous_title_below_the_lower_gate_is_still_skipped(config: Config) -> None:
+    result = CollectionResult(scored=[scored_at(30, config, flags=["needs_classification"])])
+    client = client_for()
+
+    pipeline_assess(result, client, config, estimate_comp=False)
+
+    assert fake_calls(client) == []
+
+
+def test_clear_matches_are_assessed_before_ambiguous_ones(config: Config) -> None:
+    """Under a call cap, spend on certainties first."""
+    ambiguous = scored_at(45, config, flags=["needs_classification"])
+    clear = scored_at(80, config)
+    result = CollectionResult(scored=[ambiguous, clear])
+    client = client_for(text_response(GOOD_JSON))
+
+    pipeline_assess(result, client, config, max_calls=1, estimate_comp=False)
+
+    assert len(fake_calls(client)) == 1
+    assert clear.assessment is not None
+    assert ambiguous.assessment is None
+    assert "llm_skipped_call_cap" in ambiguous.posting.flags
+
+
+def test_an_explicit_threshold_overrides_both_gates(config: Config) -> None:
+    result = CollectionResult(
+        scored=[scored_at(45, config, flags=["needs_classification"]), scored_at(45, config)]
+    )
+    client = client_for()
+
+    pipeline_assess(result, client, config, threshold=50, estimate_comp=False)
+
+    assert fake_calls(client) == []

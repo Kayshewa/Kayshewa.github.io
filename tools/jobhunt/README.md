@@ -4,9 +4,11 @@ Automated targeted job digest — pulls real, currently-open postings from offic
 APIs, filters and scores them against a fixed candidate profile, and emits a ranked
 Markdown digest of roles it hasn't shown you before.
 
-**Build status: Phases 0-2 complete.** Collection, hard filters, and rule scoring work
-end to end; the LLM stage and the Markdown digest are not built yet (see
-[Roadmap](#roadmap)).
+**Build status: Phases 0-6 complete — but no ATS token has been verified against a live
+board.** The build environment had no network egress to any ATS host, so the whole
+pipeline was developed and tested offline against fixtures. Run
+`jobhunt sources check --record` on a networked machine before trusting any output
+(see [Tokens are unverified](#-tokens-are-unverified)).
 
 ## The trust problem, and how this handles it
 
@@ -14,8 +16,8 @@ A digest that invents a posting, a link, or a salary is worse than no digest. Th
 mechanisms enforce that:
 
 1. **No inferred numbers.** Comp is only ever read from a field the employer published.
-   The estimator (Phase 4) will be a separate, explicitly-labelled path, and every
-   estimate renders as `[est.]`.
+   The LLM estimator is a separate path that must name its basis or return nothing, and
+   every estimate renders as `[est.]` wherever it appears.
 2. **Verified board identity.** An ATS token that points at the wrong employer returns
    somebody else's jobs and poisons the digest silently. `jobhunt sources check` asks
    each board who it belongs to and compares that to the registry. Until a token passes,
@@ -38,16 +40,23 @@ uv sync --all-groups        # or: python -m venv .venv && pip install -e ".[dev]
 #    NOTE: no token in config/companies.yaml has been verified yet — see the warning below.
 uv run jobhunt sources check --record
 
-# 2. Collect, filter, and score.
-uv run jobhunt run --company Cognite --company Databricks --company Samsara
+# 2. Collect, filter, score, assess, and write today's digest.
+uv run jobhunt run
 
-# 3. See why a role scored what it did, and what the filters threw away.
-uv run jobhunt run --explain --show-rejected --min-score 0
+# 3. Read it.
+uv run jobhunt digest latest
 
-# 4. Inspect what landed.
+# 4. See why a role scored what it did, and what the filters threw away.
+uv run jobhunt run --explain --show-rejected --min-score 0 --dry-run
+
+# 5. Inspect what landed.
 uv run jobhunt db stats
 uv run jobhunt db postings --limit 30
 ```
+
+`run` needs `ANTHROPIC_API_KEY` for the Stage 2 assessment. Without it the run still
+completes on rule scores alone and says so in the output — the digest is never skipped
+because the LLM was unavailable. Add `--no-llm` to skip that stage deliberately.
 
 Sample output:
 
@@ -74,12 +83,15 @@ output; it prints the name each board reports for itself and only writes
 
 ```
 jobhunt run [--dry-run] [--company NAME]... [--no-cache] [--limit N]
-            [--min-score N] [--explain] [--show-rejected]
+            [--min-score N] [--explain] [--show-rejected] [--include-seen]
+            [--no-llm] [--max-llm-calls N] [--no-closure-check] [--format md|html]
 jobhunt companies list [--enabled-only] [--ats ATS]
 jobhunt companies add NAME --ats ATS [--token T] [--category C] [--relevance R]
+jobhunt companies verify NAME [--board-name N]
 jobhunt companies disable NAME
 jobhunt sources check [--record] [--no-cache]
 jobhunt db init | stats | postings [--company NAME] [--limit N]
+jobhunt digest latest | list | show DATE
 jobhunt dismiss POSTING_ID
 ```
 
@@ -122,6 +134,8 @@ scheduled task.
 ```
 cli.py         Click commands
 pipeline.py    fetch → normalize → filter → score → store; one source failing degrades the run
+digest.py      surfacing rules and the Markdown/HTML render
+llm.py         Stage 2 fit assessment and comp estimation; failure degrades to rule scores
 filters.py     the five hard filters, each a pure predicate
 scoring.py     the Stage 1 rule score, with a per-component explanation
 comp.py        published-range parsing; never infers a number
@@ -154,7 +168,7 @@ re-recording.
 ## Scoring
 
 Stage 1 is cheap, deterministic, and gates the expensive LLM stage — only roles scoring
-≥60 will proceed to it in Phase 4.
+≥60 proceed to it.
 
 | Component | Max | How it's earned |
 |-----------|-----|-----------------|
@@ -167,6 +181,32 @@ Stage 1 is cheap, deterministic, and gates the expensive LLM stage — only role
 Penalties: −15 development ownership, −10 travel over 50%, −10 clearance required.
 
 `--explain` prints this breakdown per role, so a score is always traceable to a reason.
+
+### Stage 2, and what happens when it isn't available
+
+Roles scoring ≥60 go to Claude Sonnet 5 for a fit assessment returned as strict JSON:
+a 0-100 fit score, "why it fits" lines, watch-outs, and — only when the model can name
+a concrete basis — a comp estimate. The final score is `0.4 × rule + 0.6 × llm`.
+
+Anything ≥70 is surfaced; 60-69 lands on a watch list. Cap spend with
+`--max-llm-calls N`; the run warns if projected cost passes $3.
+
+A missing API key, a transport error, or unparseable JSON never aborts the run — the
+posting keeps its rule score, picks up an `llm_failed` flag, and the digest still gets
+written. A missing assessment is a smaller loss than a missing digest.
+
+## Scheduling
+
+Weekday 07:00 America/Chicago, three ways — cron, launchd, or a Claude Code scheduled
+task. Setup, timezone handling, and DST notes are in
+[`docs/scheduling.md`](docs/scheduling.md); the scheduled-task prompt lives in
+`.claude/scheduled-tasks/jobhunt/SKILL.md` at the repo root.
+
+Runs are idempotent. A posting enters a digest once, when first surfaced; a second run
+the same morning reports zero new roles and rewrites the same dated file. Retrying a
+failed run, or running by hand after a cron run, is always safe. Use `--quiet` under
+cron so the log only grows when something needs you, and alert on the non-zero exit
+`run` returns whenever a source failed.
 
 ### What the filters keep on purpose
 
@@ -183,7 +223,17 @@ never rejects — only a *published* ceiling below the floor does.
 | 0 | Skeleton, config, logging, SQLite | done |
 | 1 | Greenhouse adapter end to end | done |
 | 2 | Hard filters + rule scoring | done |
-| 3 | Lever, Ashby, SmartRecruiters, Workable, Workday | not started |
-| 4 | LLM fit assessment + comp estimation | not started |
-| 5 | Dedup surfacing rules, digest, full CLI | not started |
-| 6 | Scheduling (cron / Claude Code scheduled task) | not started |
+| 3 | Lever, Ashby, SmartRecruiters, Workable, Workday | done |
+| 4 | LLM fit assessment + comp estimation | done |
+| 5 | Dedup surfacing rules, digest, full CLI | done |
+| 6 | Scheduling (cron / launchd / Claude Code scheduled task) | done |
+
+Two things are built but unproven, and both need a networked machine:
+
+- **No ATS token is verified.** All 49 registry entries carry `token_verified: false`,
+  and 42 of them have `ats: unknown` — including every operator and OEM, which are the
+  strongest Houston and domain matches. Resolving those boards is the highest-value
+  next step.
+- **Fixtures were hand-authored, not recorded.** `tests/fixtures/README.md` has the
+  `curl` commands to re-record them against live responses. Until then the adapters are
+  tested against my reading of each API, not the API itself.

@@ -30,6 +30,15 @@ class Category(StrEnum):
     CONSULTING = "consulting"
 
 
+class RoleFamilyKey(StrEnum):
+    """Keys defined in ``config/roles.yaml``. Kept in sync by a config test."""
+
+    CUSTOMER_SUCCESS = "customer_success"
+    INDUSTRY_SOLUTIONS = "industry_solutions"
+    PROGRAM_PRODUCT = "program_product"
+    DEPRIORITIZED_TECHNICAL = "deprioritized_technical"
+
+
 class CompSource(StrEnum):
     PUBLISHED = "published"
     ESTIMATED = "estimated"

@@ -75,6 +75,7 @@ class SeniorityFilter(BaseModel):
 
     accept: list[str]
     reject: list[str]
+    reject_overrides: list[str] = Field(default_factory=list)
 
 
 class Filters(BaseModel):
@@ -104,6 +105,37 @@ class Roles(BaseModel):
     clearance_signals: list[str] = Field(default_factory=list)
 
 
+class DomainKeywords(BaseModel):
+    """One vertical's keyword set.
+
+    ``strong`` terms are conclusive on their own; ``weak`` terms only count when a
+    posting hits more than one, which keeps "energy" from matching every SaaS role.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    label: str
+    strong: list[str] = Field(default_factory=list)
+    weak: list[str] = Field(default_factory=list)
+
+
+class SignalSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strong: list[str] = Field(default_factory=list)
+    weak: list[str] = Field(default_factory=list)
+
+
+class Domains(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    domains: list[DomainKeywords]
+    dev_heavy_signals: SignalSet = SignalSet()
+    travel_heavy_signals: list[str] = Field(default_factory=list)
+    clearance_signals: list[str] = Field(default_factory=list)
+
+
 class CompanyRegistry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +150,7 @@ class Config(BaseModel):
     profile: Profile
     filters: Filters
     roles: Roles
+    domains: Domains
     companies: list[Company]
     resume: str | None = None
     config_dir: Path
@@ -200,6 +233,7 @@ def load_config(
     profile = _parse(Profile, _read_yaml(cfg_dir / "profile.yaml"), cfg_dir / "profile.yaml")
     filters = _parse(Filters, _read_yaml(cfg_dir / "filters.yaml"), cfg_dir / "filters.yaml")
     roles = _parse(Roles, _read_yaml(cfg_dir / "roles.yaml"), cfg_dir / "roles.yaml")
+    domains = _parse(Domains, _read_yaml(cfg_dir / "domains.yaml"), cfg_dir / "domains.yaml")
     registry = _parse(
         CompanyRegistry, _read_yaml(cfg_dir / "companies.yaml"), cfg_dir / "companies.yaml"
     )
@@ -219,6 +253,7 @@ def load_config(
         profile=profile,
         filters=filters,
         roles=roles,
+        domains=domains,
         companies=registry.companies,
         resume=resume,
         config_dir=cfg_dir,

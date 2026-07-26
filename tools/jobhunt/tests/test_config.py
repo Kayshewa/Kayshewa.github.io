@@ -77,7 +77,7 @@ def test_schema_violation_is_reported(tmp_path: Path) -> None:
 def test_duplicate_companies_rejected(tmp_path: Path) -> None:
     cfg = tmp_path / "config"
     cfg.mkdir()
-    for name in ("profile.yaml", "filters.yaml", "roles.yaml"):
+    for name in ("profile.yaml", "filters.yaml", "roles.yaml", "domains.yaml"):
         (cfg / name).write_text(
             (Path(__file__).parent.parent / "config" / name).read_text(encoding="utf-8"),
             encoding="utf-8",
@@ -95,7 +95,7 @@ def test_duplicate_companies_rejected(tmp_path: Path) -> None:
 def test_save_companies_round_trips(tmp_path: Path, config: Config) -> None:
     cfg = tmp_path / "config"
     cfg.mkdir()
-    for name in ("profile.yaml", "filters.yaml", "roles.yaml"):
+    for name in ("profile.yaml", "filters.yaml", "roles.yaml", "domains.yaml"):
         (cfg / name).write_text(
             (config.config_dir / name).read_text(encoding="utf-8"), encoding="utf-8"
         )

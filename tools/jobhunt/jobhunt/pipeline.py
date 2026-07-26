@@ -1,8 +1,7 @@
-"""The collection pipeline: fetch → normalize → store.
+"""The collection pipeline: fetch → normalize → filter → score → store.
 
-Phase 1 stops here on purpose. Nothing in this module filters or scores; it exists so
-real postings land in the database and can be inspected before any judgement is layered
-on top.
+Stage 2 (the LLM fit assessment) is not built yet, so ``final_score`` stays unset and
+the rule score is the only judgement recorded.
 """
 
 from __future__ import annotations
@@ -12,10 +11,12 @@ from datetime import datetime
 
 from .config import Config
 from .db import Database, utcnow
+from .filters import FilterReport, apply_filters
 from .http import HttpClient
 from .logging import get_logger
 from .models import Company, Posting, RunStats, SourceHealth
 from .normalize import to_posting
+from .scoring import ScoreBreakdown, rule_score
 from .sources import adapter_for
 from .sources.base import SourceDegraded, SourceError
 
@@ -23,8 +24,30 @@ log = get_logger("pipeline")
 
 
 @dataclass(slots=True)
+class ScoredPosting:
+    """A posting that cleared the hard filters, with its score and the reasoning."""
+
+    posting: Posting
+    report: FilterReport
+    breakdown: ScoreBreakdown
+    company: Company
+
+    @property
+    def score(self) -> int:
+        return self.breakdown.total
+
+
+@dataclass(slots=True)
+class RejectedPosting:
+    posting: Posting
+    reason: str
+
+
+@dataclass(slots=True)
 class CollectionResult:
     postings: list[Posting] = field(default_factory=list)
+    scored: list[ScoredPosting] = field(default_factory=list)
+    rejected: list[RejectedPosting] = field(default_factory=list)
     new_ids: set[str] = field(default_factory=set)
     health: list[SourceHealth] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -40,6 +63,11 @@ class CollectionResult:
     @property
     def errors(self) -> list[str]:
         return [f"{h.company}: {h.error}" for h in self.health if h.error]
+
+    def ranked(self, min_score: int = 0) -> list[ScoredPosting]:
+        """Scored postings at or above ``min_score``, best first."""
+        qualifying = [item for item in self.scored if item.score >= min_score]
+        return sorted(qualifying, key=lambda item: item.score, reverse=True)
 
 
 def collect(
@@ -88,8 +116,10 @@ def collect(
             )
             continue
 
-        postings = [to_posting(raw, company, now=stamp) for raw in raw_postings]
-        postings = _dedupe_within_run(postings)
+        postings = _dedupe_within_run([to_posting(raw, company, now=stamp) for raw in raw_postings])
+
+        for posting in postings:
+            _evaluate(posting, company, config, result, stamp)
 
         if db is not None:
             for posting in postings:
@@ -104,6 +134,39 @@ def collect(
         )
 
     return result
+
+
+def _evaluate(
+    posting: Posting,
+    company: Company,
+    config: Config,
+    result: CollectionResult,
+    stamp: datetime,
+) -> None:
+    """Filter and score one posting in place, recording the outcome on the result."""
+    report = apply_filters(posting, config, now=stamp)
+
+    # Comp resolved during filtering (structured field, else a pay-transparency block).
+    posting.comp = report.comp
+    for flag in report.flags:
+        if flag not in posting.flags:
+            posting.flags.append(flag)
+
+    if not report.passed:
+        reason = report.rejection_reason or "filtered out"
+        posting.flags.append(f"filtered:{reason}")
+        result.rejected.append(RejectedPosting(posting=posting, reason=reason))
+        log.debug(
+            "posting filtered out",
+            extra={"company": company.name, "title": posting.title, "reason": reason},
+        )
+        return
+
+    breakdown = rule_score(posting, report, config, company_relevance=company.domain_relevance)
+    posting.rule_score = breakdown.total
+    result.scored.append(
+        ScoredPosting(posting=posting, report=report, breakdown=breakdown, company=company)
+    )
 
 
 def _dedupe_within_run(postings: list[Posting]) -> list[Posting]:

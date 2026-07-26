@@ -9,18 +9,20 @@ than stubbed.
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import click
 
 from . import __version__
+from .comp import render as render_comp
 from .config import Config, ConfigError, load_config, save_companies
 from .db import Database, open_db, utcnow
 from .http import HttpClient
 from .logging import configure, get_logger
 from .models import ATS, Category, Company, PostingStatus
-from .pipeline import collect, run_stats
+from .pipeline import CollectionResult, collect, run_stats
 from .sources import adapter_for
 from .sources.base import SourceError
 
@@ -69,10 +71,13 @@ def main(
 
 
 @main.command("run")
-@click.option("--dry-run", is_flag=True, help="Fetch and normalize, but write nothing to the DB.")
+@click.option("--dry-run", is_flag=True, help="Fetch and score, but write nothing to the DB.")
 @click.option("--company", "company_names", multiple=True, help="Limit to these companies (repeatable).")
 @click.option("--no-cache", is_flag=True, help="Bypass the 6-hour response cache.")
 @click.option("--limit", type=int, default=20, show_default=True, help="How many postings to print.")
+@click.option("--min-score", type=int, default=60, show_default=True, help="Hide roles scoring below this.")
+@click.option("--explain", is_flag=True, help="Show the score breakdown for each role.")
+@click.option("--show-rejected", is_flag=True, help="List what the hard filters dropped, and why.")
 @pass_ctx
 def run_cmd(
     ctx: Context,
@@ -80,10 +85,14 @@ def run_cmd(
     company_names: tuple[str, ...],
     no_cache: bool,
     limit: int,
+    min_score: int,
+    explain: bool,
+    show_rejected: bool,
 ) -> None:
-    """Fetch postings from every enabled source and store them.
+    """Fetch, filter, and rule-score every enabled source.
 
-    Phase 1: no filtering or scoring yet — this is the raw collection pass.
+    Phase 2: hard filters and the Stage 1 score. The LLM fit assessment and the
+    Markdown digest arrive in Phases 4 and 5.
     """
     config = ctx.config
     targets = _resolve_companies(config, company_names)
@@ -97,10 +106,18 @@ def run_cmd(
     unverified = [c.name for c in fetchable if not c.token_verified]
     started = utcnow()
 
+    options = ReportOptions(
+        limit=limit,
+        min_score=min_score,
+        explain=explain,
+        show_rejected=show_rejected,
+        unverified=unverified,
+    )
+
     with HttpClient(cache_dir=config.cache_dir, use_cache=not no_cache) as http:
         if dry_run:
             result = collect(config, http, db=None, companies=targets, now=started)
-            _report(result, config, limit=limit, dry_run=True, unverified=unverified)
+            _report(result, options, dry_run=True)
             return
 
         with open_db(config.db_path) as db:
@@ -109,7 +126,7 @@ def run_cmd(
             stats = run_stats(result, started)
             db.record_health(run_id, result.health)
             db.finish_run(run_id, stats)
-            _report(result, config, limit=limit, dry_run=False, unverified=unverified)
+            _report(result, options, dry_run=False)
 
     if result.sources_failed:
         sys.exit(1)
@@ -127,42 +144,63 @@ def _resolve_companies(config: Config, names: tuple[str, ...]) -> list[Company]:
     return resolved
 
 
-def _report(
-    result: Any,
-    config: Config,
-    *,
-    limit: int,
-    dry_run: bool,
-    unverified: list[str],
-) -> None:
+@dataclass(slots=True)
+class ReportOptions:
+    limit: int
+    min_score: int
+    explain: bool
+    show_rejected: bool
+    unverified: list[str]
+
+
+def _report(result: CollectionResult, options: ReportOptions, *, dry_run: bool) -> None:
     click.echo()
     mode = " (dry run — nothing stored)" if dry_run else ""
     click.echo(
-        f"{len(result.postings)} postings from {result.sources_ok} sources"
-        f"{mode}, {len(result.new_ids)} new, {result.sources_failed} source failures"
+        f"{len(result.postings)} postings from {result.sources_ok} sources{mode} · "
+        f"{len(result.new_ids)} new · {len(result.scored)} passed filters · "
+        f"{len(result.rejected)} dropped · {result.sources_failed} source failures"
     )
 
-    if unverified:
+    if options.unverified:
         click.echo()
-        click.secho(
-            "⚠ unverified ATS tokens: " + ", ".join(unverified),
-            fg="yellow",
-        )
+        click.secho("⚠ unverified ATS tokens: " + ", ".join(options.unverified), fg="yellow")
         click.secho(
             "  A wrong token returns another company's jobs. Run `jobhunt sources check --record`.",
             fg="yellow",
         )
 
-    if result.postings:
+    ranked = result.ranked(options.min_score)
+    if ranked:
         click.echo()
-        click.echo("Postings (unfiltered — Phase 1 stores everything):")
-        for posting in result.postings[:limit]:
+        click.echo(f"Roles scoring ≥{options.min_score} (rule score only — LLM stage is Phase 4):")
+        for item in ranked[: options.limit]:
+            posting = item.posting
             location = posting.location or "location not stated"
             posted = posting.posted_at.date().isoformat() if posting.posted_at else "date unknown"
-            click.echo(f"  · {posting.company:<16} {posting.title}")
-            click.echo(f"    {location} · posted {posted} · {posting.url}")
-        if len(result.postings) > limit:
-            click.echo(f"  … {len(result.postings) - limit} more (raise --limit to see them)")
+            click.echo()
+            click.secho(
+                f"  {item.score:>3}/100  {posting.company} — {posting.title}", bold=True
+            )
+            click.echo(f"           {location} · {render_comp(item.report.comp)} · posted {posted}")
+            click.echo(f"           {posting.url}")
+            if posting.flags:
+                click.echo(f"           flags: {', '.join(posting.flags)}")
+            if options.explain:
+                click.echo(item.breakdown.explain())
+        if len(ranked) > options.limit:
+            click.echo(f"\n  … {len(ranked) - options.limit} more (raise --limit)")
+    elif result.scored:
+        best = max(item.score for item in result.scored)
+        click.echo(f"\nNothing scored ≥{options.min_score}. Best was {best}/100.")
+
+    if options.show_rejected and result.rejected:
+        click.echo()
+        click.echo("Dropped by the hard filters:")
+        for rejected in result.rejected[: options.limit]:
+            click.echo(f"  · {rejected.posting.title} — {rejected.reason}")
+        if len(result.rejected) > options.limit:
+            click.echo(f"  … {len(result.rejected) - options.limit} more")
 
     if result.skipped:
         click.echo()

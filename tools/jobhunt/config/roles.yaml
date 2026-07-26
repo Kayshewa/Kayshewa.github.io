@@ -10,6 +10,10 @@ families:
     title_patterns:
       - '\b(strategic|enterprise|principal|senior|sr\.?|lead)\s+(customer\s+success|csm)\b'
       - '\bcustomer\s+success\s+(manager|director|architect|lead|principal)\b'
+      # "Customer Success Solutions Lead", "Customer Success Delivery Manager" —
+      # a qualifier between the function and the level must not push these into
+      # the generic solutions family.
+      - '\bcustomer\s+success\b.{0,30}\b(lead|leader|director|principal|manager|architect)\b'
       - '\btechnical\s+account\s+manager\b'
       - '\b(value\s+realization|adoption)\s+(lead|manager|director)\b'
       - '\bdirector,?\s+customer\s+success\b'

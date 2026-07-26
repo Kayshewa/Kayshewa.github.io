@@ -1,0 +1,177 @@
+# Vertical keyword sets for domain scoring (spec §7.1, "Domain/vertical match ... 25").
+#
+# Why this file exists rather than deriving keywords from profile.yaml's `domains`:
+# splitting "transformers / power & grid (T&D)" on punctuation yields the bare token
+# "power", which matches "PowerPoint", "powerful", and "power user". Hand-written
+# keyword sets are the difference between a scorer that finds grid roles and one that
+# finds anything mentioning electricity.
+#
+# strong: unambiguous — a hit means the posting really is in this vertical.
+# weak:   suggestive only — needs a second hit in the same posting to count.
+
+domains:
+  - key: oil_gas
+    label: "Oil & gas"
+    strong:
+      - oil and gas
+      - oil & gas
+      - "o&g"
+      - upstream
+      - midstream
+      - downstream
+      - refinery
+      - refining
+      - petrochemical
+      - drilling
+      - wellhead
+      - offshore platform
+      - lng
+      - pipeline integrity
+      - reservoir
+    weak:
+      - energy
+      - hydrocarbon
+      - subsurface
+      - production optimization
+
+  - key: mining_metals
+    label: "Mining & metals"
+    strong:
+      - mining
+      - mine site
+      - smelter
+      - smelting
+      - steel mill
+      - metallurgy
+      - metals and mining
+      - ore processing
+      - blast furnace
+    weak:
+      - metals
+      - materials processing
+
+  - key: power_grid
+    label: "Transformers / power & grid (T&D)"
+    strong:
+      - transmission and distribution
+      - "t&d"
+      - power grid
+      - electric grid
+      - substation
+      - transformer
+      - switchgear
+      - utility grid
+      - grid modernization
+      - transmission operator
+      - distribution utility
+      - "iso/rto"
+    weak:
+      - utilities
+      - electric utility
+      - power generation
+      - renewables
+
+  - key: industrial_gas
+    label: "Industrial gas"
+    strong:
+      - industrial gas
+      - air separation
+      - cryogenic
+      - hydrogen production
+      - nitrogen supply
+      - merchant gases
+    weak:
+      - hydrogen
+      - carbon capture
+
+  - key: chemicals
+    label: "Chemicals / downstream refining"
+    strong:
+      - specialty chemicals
+      - chemical plant
+      - process engineering
+      - distillation
+      - polymer production
+      - chemical manufacturing
+    weak:
+      - chemicals
+      - process industries
+
+  - key: industrial_ai
+    label: "Industrial AI / operations technology"
+    strong:
+      - industrial ai
+      - asset performance management
+      - predictive maintenance
+      - condition monitoring
+      - process historian
+      - "scada"
+      - "osisoft pi"
+      - "pi system"
+      - digital twin
+      - reliability engineering
+      - "apm"
+    weak:
+      - iiot
+      - operational technology
+      - manufacturing analytics
+      - plant operations
+
+  - key: emissions_esg
+    label: "Emissions / ESG / regulatory"
+    strong:
+      - emissions monitoring
+      - subpart w
+      - greenhouse gas reporting
+      - "ghg reporting"
+      - methane detection
+      - flare monitoring
+      - environmental compliance
+      - "cems"
+      - "pems"
+      - carbon accounting
+    weak:
+      - sustainability
+      - "esg"
+      - decarbonization
+
+# Phrases that mean the job is really software development (spec §7.1, -15).
+# Kept here rather than roles.yaml because they are scored, not classified.
+dev_heavy_signals:
+  strong:
+    - own the codebase
+    - ship production code
+    - write production code
+    - on-call rotation
+    - design and implement services
+    - build and maintain microservices
+    - "ci/cd pipelines"
+    - code reviews
+    - pull requests
+    - system design interview
+    - software development lifecycle ownership
+  weak:
+    - proficiency in python
+    - strong coding skills
+    - programming experience required
+    - unit testing
+    - "api development"
+
+travel_heavy_signals:
+  - travel up to 75%
+  - travel up to 80%
+  - travel up to 100%
+  - 75% travel
+  - 80% travel
+  - 100% travel
+  - travel more than 50%
+  - extensive travel
+
+clearance_signals:
+  - security clearance
+  - "ts/sci"
+  - top secret
+  - secret clearance
+  - polygraph
+  - "q clearance"
+  - active clearance

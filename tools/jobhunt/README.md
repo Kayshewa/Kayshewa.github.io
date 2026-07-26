@@ -4,8 +4,9 @@ Automated targeted job digest — pulls real, currently-open postings from offic
 APIs, filters and scores them against a fixed candidate profile, and emits a ranked
 Markdown digest of roles it hasn't shown you before.
 
-**Build status: Phase 0 and Phase 1 complete.** Collection works end to end; filtering,
-scoring, the LLM stage, and the digest are not built yet (see [Roadmap](#roadmap)).
+**Build status: Phases 0-2 complete.** Collection, hard filters, and rule scoring work
+end to end; the LLM stage and the Markdown digest are not built yet (see
+[Roadmap](#roadmap)).
 
 ## The trust problem, and how this handles it
 
@@ -37,12 +38,28 @@ uv sync --all-groups        # or: python -m venv .venv && pip install -e ".[dev]
 #    NOTE: no token in config/companies.yaml has been verified yet — see the warning below.
 uv run jobhunt sources check --record
 
-# 2. Collect. Phase 1 stores everything unfiltered.
+# 2. Collect, filter, and score.
 uv run jobhunt run --company Cognite --company Databricks --company Samsara
 
-# 3. Inspect what landed.
+# 3. See why a role scored what it did, and what the filters threw away.
+uv run jobhunt run --explain --show-rejected --min-score 0
+
+# 4. Inspect what landed.
 uv run jobhunt db stats
 uv run jobhunt db postings --limit 30
+```
+
+Sample output:
+
+```
+   97/100  Cognite — Principal Value Engineer, Energy
+           Houston, TX · $210K–$260K · posted 2026-07-10
+  role            30/30  Industry Solutions / Value Engineering (weight 1.0)
+  domain          22/25  two verticals in the description: Oil & gas, Industrial AI
+  comp            20/20  published, reaches $220,000
+  location        15/15  Houston metro
+  seniority       10/10  target level
+  TOTAL           97/100
 ```
 
 ### ⚠ Tokens are unverified
@@ -57,6 +74,7 @@ output; it prints the name each board reports for itself and only writes
 
 ```
 jobhunt run [--dry-run] [--company NAME]... [--no-cache] [--limit N]
+            [--min-score N] [--explain] [--show-rejected]
 jobhunt companies list [--enabled-only] [--ats ATS]
 jobhunt companies add NAME --ats ATS [--token T] [--category C] [--relevance R]
 jobhunt companies disable NAME
@@ -76,7 +94,8 @@ Everything tunable is YAML; nothing about the candidate or the thresholds is har
 |------|----------------|
 | `config/profile.yaml` | Candidate profile — domains, strengths, anti-targets |
 | `config/filters.yaml` | Comp floor, freshness window, location and seniority rules |
-| `config/roles.yaml` | Role-family title patterns, dev-heaviness and clearance signals |
+| `config/roles.yaml` | Role-family title patterns |
+| `config/domains.yaml` | Vertical keyword sets, dev-heaviness, travel, and clearance signals |
 | `config/companies.yaml` | The watchlist: ATS, token, relevance, verification state |
 | `config/resume.md` | Optional free text, used only for "why it fits" lines. **Gitignored.** |
 
@@ -102,7 +121,12 @@ scheduled task.
 
 ```
 cli.py         Click commands
-pipeline.py    fetch → normalize → store; one source failing degrades the run, never aborts it
+pipeline.py    fetch → normalize → filter → score → store; one source failing degrades the run
+filters.py     the five hard filters, each a pure predicate
+scoring.py     the Stage 1 rule score, with a per-component explanation
+comp.py        published-range parsing; never infers a number
+location.py    Houston / remote-US / TZ-restricted / hybrid / on-site classification
+classify.py    role-family and seniority from the title
 sources/       one adapter per ATS behind SourceAdapter; parsing quirks stay inside the adapter
 normalize.py   RawPosting → Posting, plus the dedup identity hash
 models.py      Pydantic models for every payload — no raw dict indexing outside adapters
@@ -127,13 +151,38 @@ Tests never touch the network; ATS responses are served from fixtures via `respx
 `tests/fixtures/README.md` for how the fixtures were produced and why they need
 re-recording.
 
+## Scoring
+
+Stage 1 is cheap, deterministic, and gates the expensive LLM stage — only roles scoring
+≥60 will proceed to it in Phase 4.
+
+| Component | Max | How it's earned |
+|-----------|-----|-----------------|
+| Role family | 30 | family weight × 30 (CS and Industry Solutions 1.0, TPM/PM 0.9, SE/SA 0.5) |
+| Domain | 25 | vertical named in the title 25 · two verticals in the body 22 · one 17 · weak signals only 9 |
+| Comp | 20 | published and reaches target 20 · published but short 8 · estimated 12/6 · not posted 6 |
+| Location | 15 | Houston 15 · remote-US 12 · remote but TZ-pinned 7 · unstated 6 |
+| Seniority | 10 | target level 10 · unstated 5 |
+
+Penalties: −15 development ownership, −10 travel over 50%, −10 clearance required.
+
+`--explain` prints this breakdown per role, so a score is always traceable to a reason.
+
+### What the filters keep on purpose
+
+When a signal is *missing* the posting survives and gets flagged, because a role dropped
+for a blank field is an opportunity lost silently. Only an explicit disqualifying signal
+rejects. So: no location stated, no comp published, no seniority in the title, and
+titles too vague to classify all pass through carrying a flag. An unpublished salary
+never rejects — only a *published* ceiling below the floor does.
+
 ## Roadmap
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 0 | Skeleton, config, logging, SQLite | done |
 | 1 | Greenhouse adapter end to end | done |
-| 2 | Hard filters + rule scoring | not started |
+| 2 | Hard filters + rule scoring | done |
 | 3 | Lever, Ashby, SmartRecruiters, Workable, Workday | not started |
 | 4 | LLM fit assessment + comp estimation | not started |
 | 5 | Dedup surfacing rules, digest, full CLI | not started |

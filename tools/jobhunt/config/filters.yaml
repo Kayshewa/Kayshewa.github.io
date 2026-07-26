@@ -49,3 +49,9 @@ seniority:
     - svp
     - evp
     - chief
+  # Compound titles whose first word is on the reject list but which are senior roles
+  # in practice — common in consulting. These win over the bare term.
+  reject_overrides:
+    - associate director
+    - associate partner
+    - associate principal

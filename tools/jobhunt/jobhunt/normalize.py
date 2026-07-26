@@ -141,6 +141,10 @@ def to_posting(
     flags: list[str] = []
     if not company.token_verified:
         flags.append("unverified_source")
+    if raw.raw.get("posted_at_is_updated_at"):
+        # posted_at is really updated_at — freshness filtering must not treat it
+        # as a true posting date.
+        flags.append("posted_at_approximate")
 
     return Posting(
         id=posting_id(company.name, raw.title, location),

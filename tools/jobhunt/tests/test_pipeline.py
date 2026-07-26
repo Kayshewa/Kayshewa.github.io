@@ -92,14 +92,25 @@ def test_disabled_and_unresolved_companies_are_skipped_with_reasons(
 ) -> None:
     disabled = Company(name="Off Co", ats=ATS.GREENHOUSE, token="offco", enabled=False)
     unresolved = Company(name="Unknown ATS Co", ats=ATS.UNKNOWN, token=None)
-    no_adapter = Company(name="Lever Co", ats=ATS.LEVER, token="leverco")
+    tokenless = Company(name="Tokenless Co", ats=ATS.LEVER, token=None)
 
-    result = collect(config, http, companies=[disabled, unresolved, no_adapter])
+    result = collect(config, http, companies=[disabled, unresolved, tokenless])
 
     assert result.postings == []
     assert any("Off Co (disabled)" in s for s in result.skipped)
     assert any("Unknown ATS Co" in s for s in result.skipped)
-    assert any("Lever Co" in s and "no adapter" in s for s in result.skipped)
+    assert any("Tokenless Co" in s and "no ATS resolved" in s for s in result.skipped)
+
+
+def test_every_ats_except_unknown_has_an_adapter(config: Config) -> None:
+    """A registry entry pointing at an ATS with no adapter would be silently skipped."""
+    from jobhunt.sources import adapter_for
+
+    for ats in ATS:
+        if ats is ATS.UNKNOWN:
+            assert adapter_for(ats) is None
+        else:
+            assert adapter_for(ats) is not None, f"no adapter for {ats.value}"
 
 
 @respx.mock

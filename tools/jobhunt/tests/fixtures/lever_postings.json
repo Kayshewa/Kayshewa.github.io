@@ -1,0 +1,46 @@
+[
+  {
+    "id": "8f2c1a90-1111-4c3d-9e77-aaaaaaaaaaaa",
+    "text": "Principal Value Engineer, Energy",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/8f2c1a90-1111-4c3d-9e77-aaaaaaaaaaaa",
+    "applyUrl": "https://jobs.lever.co/examplecorp/8f2c1a90-1111-4c3d-9e77-aaaaaaaaaaaa/apply",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Value Engineering",
+      "location": "Houston, TX",
+      "team": "Energy",
+      "allLocations": ["Houston, TX"]
+    },
+    "createdAt": 1783080000000,
+    "description": "<div><p>Partner with upstream oil &amp; gas operators.</p></div>",
+    "descriptionPlain": "Partner with upstream oil & gas operators.",
+    "additional": "<div><p>Travel up to 25%.</p></div>",
+    "additionalPlain": "Travel up to 25%.",
+    "salaryRange": { "min": 210000, "max": 260000, "currency": "USD", "interval": "per-year-salary" },
+    "workplaceType": "onsite",
+    "country": "US"
+  },
+  {
+    "id": "8f2c1a90-2222-4c3d-9e77-bbbbbbbbbbbb",
+    "text": "Senior Customer Success Manager",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/8f2c1a90-2222-4c3d-9e77-bbbbbbbbbbbb",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Customer Success",
+      "location": "San Francisco, CA",
+      "allLocations": ["San Francisco, CA"]
+    },
+    "createdAt": 1783339200000,
+    "descriptionPlain": "Own renewals for enterprise accounts.",
+    "workplaceType": "remote"
+  },
+  {
+    "id": "8f2c1a90-3333-4c3d-9e77-cccccccccccc",
+    "text": "Field Technician",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/8f2c1a90-3333-4c3d-9e77-cccccccccccc",
+    "categories": { "location": "Midland, TX" },
+    "createdAt": null,
+    "salaryRange": { "min": 45, "max": 65, "currency": "USD", "interval": "per-hour-wage" },
+    "workplaceType": "onsite"
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "total": 2,
+  "jobPostings": [
+    {
+      "title": "Principal Industry Solutions Leader - Oil & Gas",
+      "externalPath": "/job/Houston-Texas/Principal-Industry-Solutions-Leader_R-98765",
+      "locationsText": "Houston, Texas",
+      "postedOn": "Posted 6 Days Ago",
+      "bulletFields": ["R-98765"]
+    },
+    {
+      "title": "Associate Buyer",
+      "externalPath": "/en-US/External_Careers/job/Bengaluru/Associate-Buyer_R-98766",
+      "locationsText": "Bengaluru, India",
+      "postedOn": "Posted 30+ Days Ago",
+      "bulletFields": ["R-98766"]
+    }
+  ]
+}

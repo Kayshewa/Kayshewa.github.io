@@ -1,0 +1,41 @@
+{
+  "name": "Example Corp",
+  "description": "Industrial AI for heavy industry.",
+  "jobs": [
+    {
+      "id": 12345,
+      "shortcode": "ABC123DEF",
+      "title": "Senior Technical Program Manager, Grid",
+      "url": "https://apply.workable.com/examplecorp/j/ABC123DEF/",
+      "application_url": "https://apply.workable.com/examplecorp/j/ABC123DEF/apply/",
+      "location": {
+        "city": "Houston",
+        "region": "Texas",
+        "country": "United States",
+        "countryCode": "US",
+        "workplaceType": "on_site"
+      },
+      "department": "Program Management",
+      "description": "<p>Run transformer and substation deployment programs.</p>",
+      "requirements": "<p>8+ years in power &amp; grid.</p>",
+      "benefits": "<p>Full benefits.</p>",
+      "published_on": "2026-07-14",
+      "created_at": "2026-07-10T09:00:00Z"
+    },
+    {
+      "shortcode": "XYZ789GHI",
+      "title": "Customer Success Manager",
+      "url": "https://apply.workable.com/examplecorp/j/XYZ789GHI/",
+      "location": {
+        "city": "Berlin",
+        "country": "Germany",
+        "countryCode": "DE",
+        "workplaceType": "hybrid"
+      },
+      "department": "Customer Success",
+      "description": "<p>Support EMEA accounts.</p>",
+      "published_on": null,
+      "created_at": "2026-07-16T09:00:00Z"
+    }
+  ]
+}

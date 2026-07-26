@@ -466,3 +466,12 @@ companies:
     enabled: false
     token_verified: false
     notes: "Resolve ATS in Phase 3."
+
+# ---- Workday token format ----
+# Workday needs three values, not one. Store them as `tenant:wdN:site`, e.g.
+#   token: examplecorp:wd5:External_Careers
+# from a careers URL like
+#   https://examplecorp.wd5.myworkdayjobs.com/en-US/External_Careers
+# None of the three is derivable from the company name, so they must be read off
+# the employer's real careers page — `jobhunt run` fails loudly on a malformed token
+# rather than guessing.

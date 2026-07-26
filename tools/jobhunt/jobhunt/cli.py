@@ -290,6 +290,32 @@ def companies_add(
     click.echo("run `jobhunt sources check --record` before trusting its postings")
 
 
+@companies_group.command("verify")
+@click.argument("name")
+@click.option("--board-name", default=None, help="What the board calls itself, for the record.")
+@pass_ctx
+def companies_verify(ctx: Context, name: str, board_name: str | None) -> None:
+    """Record that you confirmed this board belongs to this employer.
+
+    For Lever, Ashby, and Workday there is no employer name in the API to check
+    against, so this is the only way a token becomes trusted. Only run it after
+    actually opening a posting URL from `sources check` and recognising the employer.
+    """
+    config = ctx.config
+    company = config.company(name)
+    if company is None:
+        raise click.ClickException(f"unknown company: {name}")
+
+    updated = [
+        c.model_copy(update={"token_verified": True, "board_name": board_name or c.board_name})
+        if c.name == company.name
+        else c
+        for c in config.companies
+    ]
+    save_companies(config.config_dir, updated)
+    click.echo(f"marked {company.name} as verified — its postings will no longer be flagged")
+
+
 @companies_group.command("disable")
 @click.argument("name")
 @pass_ctx
@@ -352,10 +378,10 @@ def sources_check(ctx: Context, record: bool, no_cache: bool) -> None:
                 continue
 
             if identity is None:
-                click.secho(
-                    f"  ? {company.name:<20} board exposes no name — verify by hand", fg="yellow"
-                )
-                problems += 1
+                # Lever, Ashby, and Workday publish no employer name, so no automated
+                # check is possible. Fetch the board and show a real posting URL so a
+                # human can confirm it once, then record it with `companies verify`.
+                problems += _report_unnamed_board(adapter, company)
                 continue
 
             if _names_match(company.name, identity):
@@ -384,6 +410,41 @@ def sources_check(ctx: Context, record: bool, no_cache: bool) -> None:
         click.secho(f"\n{problems} source(s) need attention", fg="red")
         sys.exit(1)
     click.secho("\nall sources healthy", fg="green")
+
+
+def _report_unnamed_board(adapter: Any, company: Company) -> int:
+    """Show enough for a human to verify a board that won't name its owner.
+
+    Returns 1 if this company still needs attention, 0 if it was verified earlier.
+    """
+    try:
+        postings = adapter.fetch(company)
+    except SourceError as exc:
+        click.secho(f"  ✗ {company.name:<20} {exc}", fg="red")
+        return 1
+
+    if not postings:
+        click.secho(
+            f"  ? {company.name:<20} board resolved but is empty — can't confirm ownership",
+            fg="yellow",
+        )
+        return 1
+
+    if company.token_verified:
+        click.secho(
+            f"  ✓ {company.name:<20} {len(postings)} postings (verified by hand earlier)",
+            fg="green",
+        )
+        return 0
+
+    click.secho(
+        f"  ? {company.name:<20} {adapter.name} publishes no employer name — "
+        f"{len(postings)} postings found",
+        fg="yellow",
+    )
+    click.echo(f"      check: {postings[0].url}")
+    click.echo(f"      then:  jobhunt companies verify \"{company.name}\"")
+    return 1
 
 
 def _names_match(configured: str, reported: str) -> bool:

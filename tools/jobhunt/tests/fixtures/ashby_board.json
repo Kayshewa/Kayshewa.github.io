@@ -1,0 +1,49 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "aaaa1111-0000-4000-8000-000000000001",
+      "title": "Industry Solutions Principal, Mining",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/aaaa1111-0000-4000-8000-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/examplecorp/aaaa1111-0000-4000-8000-000000000001/application",
+      "location": "Houston, TX",
+      "secondaryLocations": [],
+      "department": "Industry Solutions",
+      "team": "Mining & Metals",
+      "isListed": true,
+      "isRemote": false,
+      "descriptionHtml": "<p>Own the mining vertical for our industrial AI platform.</p>",
+      "descriptionPlain": "Own the mining vertical for our industrial AI platform.",
+      "publishedAt": "2026-07-12T09:00:00.000Z",
+      "updatedAt": "2026-07-18T12:00:00.000Z",
+      "employmentType": "FullTime",
+      "shouldDisplayCompensationOnJobBoard": true,
+      "compensation": { "compensationTierSummary": "$215K – $265K" }
+    },
+    {
+      "id": "aaaa1111-0000-4000-8000-000000000002",
+      "title": "Enterprise Customer Success Manager",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/aaaa1111-0000-4000-8000-000000000002",
+      "location": "New York, NY",
+      "secondaryLocations": [{ "location": "Remote - United States" }],
+      "department": "Customer Success",
+      "isListed": true,
+      "isRemote": true,
+      "descriptionPlain": "Drive adoption across refining customers.",
+      "publishedAt": null,
+      "updatedAt": "2026-07-20T08:00:00.000Z",
+      "shouldDisplayCompensationOnJobBoard": false,
+      "compensation": { "compensationTierSummary": "$150K – $170K" }
+    },
+    {
+      "id": "aaaa1111-0000-4000-8000-000000000003",
+      "title": "Confidential Search — Director",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/aaaa1111-0000-4000-8000-000000000003",
+      "location": "Houston, TX",
+      "isListed": false,
+      "isRemote": false,
+      "descriptionPlain": "Not public.",
+      "publishedAt": "2026-07-01T09:00:00.000Z"
+    }
+  ]
+}

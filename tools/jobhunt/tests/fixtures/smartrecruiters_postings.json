@@ -1,0 +1,30 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 2,
+  "content": [
+    {
+      "id": "743999900000001",
+      "name": "Value Consultant, Industrial Gas",
+      "uuid": "11111111-0000-4000-8000-000000000001",
+      "refNumber": "REF-1001",
+      "company": { "identifier": "examplecorp", "name": "Example Corp" },
+      "location": { "city": "Houston", "region": "TX", "country": "us", "remote": false },
+      "department": { "label": "Value Engineering" },
+      "function": { "label": "Consulting" },
+      "releasedDate": "2026-07-11T09:00:00.000Z",
+      "postingUrl": "https://jobs.smartrecruiters.com/ExampleCorp/743999900000001",
+      "applyUrl": "https://jobs.smartrecruiters.com/ExampleCorp/743999900000001/apply"
+    },
+    {
+      "id": "743999900000002",
+      "name": "Junior Support Analyst",
+      "refNumber": "REF-1002",
+      "company": { "identifier": "examplecorp", "name": "Example Corp" },
+      "location": { "city": "Warsaw", "country": "pl", "remote": true },
+      "department": { "label": "Support" },
+      "releasedDate": "2026-07-19T09:00:00.000Z",
+      "postingUrl": "https://jobs.smartrecruiters.com/ExampleCorp/743999900000002"
+    }
+  ]
+}

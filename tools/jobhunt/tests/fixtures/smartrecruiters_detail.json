@@ -1,0 +1,14 @@
+{
+  "id": "743999900000001",
+  "jobAd": {
+    "sections": {
+      "companyDescription": { "title": "Company", "text": "<p>We build industrial AI.</p>" },
+      "jobDescription": {
+        "title": "Job Description",
+        "text": "<p>Quantify value for air separation and cryogenic customers.</p>"
+      },
+      "qualifications": { "title": "Qualifications", "text": "<p>Chemical engineering background.</p>" },
+      "additionalInformation": { "title": "Additional", "text": "<p>Travel up to 20%.</p>" }
+    }
+  }
+}

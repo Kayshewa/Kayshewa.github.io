@@ -257,6 +257,107 @@ class Closure:
     url: str
 
 
+#: How many past successful fetches to consider when judging whether a source has
+#: gone quiet. Short enough to react within a week, long enough that one odd day
+#: doesn't set the baseline.
+COVERAGE_LOOKBACK_RUNS = 5
+
+
+def detect_coverage_regressions(
+    db: Database,
+    health: list[SourceHealth],
+    *,
+    lookback: int = COVERAGE_LOOKBACK_RUNS,
+) -> list[str]:
+    """Flag sources that fetched cleanly but returned nothing after previously returning jobs.
+
+    ``SourceHealth(ok=True, postings=0)`` is the most dangerous state this tool can be
+    in, because it is indistinguishable from health. A board that renamed a JSON key,
+    moved to a new API version, or started returning an empty envelope to our
+    User-Agent produces exactly that — a clean 200, zero jobs, no error, and a digest
+    that quietly stops mentioning an employer. The fixtures are hand-authored, so this
+    is a live risk for every adapter here, not a hypothetical.
+
+    History is the only signal available: a source that returned jobs on any of its
+    recent successful fetches and now returns none has either genuinely emptied out or
+    broken, and the two are worth telling apart by hand.
+
+    Marks the affected entries ``degraded`` in place and returns one warning per
+    regression. Deliberately *not* an error: a small employer really can close every
+    req, and a run that exits non-zero on a legitimate empty board every morning would
+    teach the reader to ignore the exit code — which is the signal that matters when a
+    source truly dies.
+    """
+    warnings: list[str] = []
+    for entry in health:
+        if not entry.ok or entry.postings > 0:
+            continue
+        history = db.recent_posting_counts(entry.company, entry.source, runs=lookback)
+        if not history or max(history) == 0:
+            continue
+
+        best = max(history)
+        entry.degraded = True
+        entry.error = (
+            f"returned 0 postings but was returning up to {best} in the last "
+            f"{len(history)} fetches — the board may have emptied, or the adapter "
+            "may have stopped parsing it"
+        )
+        warnings.append(f"{entry.company}: {entry.error}")
+        log.warning(
+            "source returned nothing after previously returning jobs",
+            extra={"company": entry.company, "source": entry.source, "previous_max": best},
+        )
+    return warnings
+
+
+#: How many surfacing candidates to liveness-check per run. The digest surfaces a
+#: handful of roles, so this is generous; the cap only exists so a pathological run
+#: can't turn into hundreds of requests.
+LINK_CHECK_LIMIT = 30
+
+
+def verify_links(
+    items: list[ScoredPosting],
+    http: HttpClient,
+    *,
+    limit: int = LINK_CHECK_LIMIT,
+) -> int:
+    """Confirm each candidate's link is live, and flag the ones that aren't.
+
+    Spec §1 asks that every posting in the digest have a link "verified live in that
+    run". Closure detection doesn't cover this: it only looks at postings the run
+    *didn't* see, on the reasoning that anything the board still lists is open. That
+    holds for the req, not for the URL — boards list jobs whose public link 404s,
+    redirects to a careers home page, or points at a region we can't reach.
+
+    A dead link never removes the role. It's still a real posting from a real board,
+    and the company is still hiring; the reader just can't trust that one URL. So it
+    surfaces carrying ``link_unverified``, which the digest renders as ``[unverified]``
+    next to the link. Dropping it silently would be the worse failure.
+
+    Returns the number of candidates whose link did not resolve.
+    """
+    unverified = 0
+    for item in items[:limit]:
+        if http.url_resolves(str(item.posting.url)):
+            continue
+        unverified += 1
+        if "link_unverified" not in item.posting.flags:
+            item.posting.flags.append("link_unverified")
+        log.warning(
+            "posting link did not resolve",
+            extra={"company": item.posting.company, "title": item.posting.title},
+        )
+
+    if len(items) > limit:
+        log.warning(
+            "link check capped",
+            extra={"candidates": len(items), "checked": limit},
+        )
+    return unverified
+
+
 def detect_closures(
     db: Database,
     http: HttpClient,

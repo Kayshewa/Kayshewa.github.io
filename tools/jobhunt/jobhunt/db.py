@@ -282,6 +282,26 @@ class Database:
         )
         self.conn.commit()
 
+    def recent_posting_counts(
+        self, company: str, source: str, *, runs: int = 5
+    ) -> list[int]:
+        """How many postings this source returned on its last few successful fetches.
+
+        Only successful fetches count. A run where the board errored says nothing about
+        whether the board has jobs, and letting those zeros in would mask exactly the
+        regression this is here to catch.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT postings FROM source_health
+            WHERE company = ? AND source = ? AND ok = 1
+            ORDER BY run_id DESC
+            LIMIT ?
+            """,
+            (company, source, runs),
+        ).fetchall()
+        return [int(row["postings"]) for row in rows]
+
     def stats(self) -> dict[str, int]:
         def scalar(sql: str) -> int:
             return int(self.conn.execute(sql).fetchone()[0])

@@ -33,6 +33,10 @@ MAX_RETRIES = 3
 CACHE_TTL_SECONDS = 6 * 60 * 60
 RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
 
+#: Cap on an HTML page read via ``get_text``. Careers pages are the only HTML this
+#: tool reads, and the ATS links it looks for are in the markup, not the prose.
+MAX_TEXT_BYTES = 2_000_000
+
 
 class FetchError(RuntimeError):
     """A fetch that exhausted retries or returned an unusable response."""
@@ -136,6 +140,51 @@ class HttpClient:
 
     def post_json(self, url: str, *, body: dict[str, Any]) -> FetchResult:
         return self._request("POST", url, body=body)
+
+    def get_text(self, url: str, *, max_bytes: int = MAX_TEXT_BYTES) -> str:
+        """Fetch a page as text, for reading an employer's careers page (spec §5).
+
+        Separate from ``_request`` because that one insists on JSON — correct for every
+        ATS API, wrong for HTML. Truncates rather than streaming an unbounded page into
+        memory: the ATS links we're looking for sit in the markup near the top, and a
+        careers page heavy enough to blow past the cap is one whose useful content is
+        rendered client-side anyway, where no amount of reading would find them.
+        """
+        cache_path = self._cache_path("GET-TEXT", url, "")
+        cached = self._read_cache(cache_path)
+        if isinstance(cached, str):
+            log.debug("cache hit", extra={"url": url})
+            return cached
+
+        last_error = "no attempt made"
+        for attempt in range(1, MAX_RETRIES + 1):
+            self._throttle(url)
+            try:
+                response = self._client.get(url, follow_redirects=True)
+            except httpx.TimeoutException as exc:
+                last_error = f"timeout: {exc}"
+            except httpx.HTTPError as exc:
+                last_error = f"transport error: {exc}"
+            else:
+                if response.status_code in RETRY_STATUS:
+                    last_error = f"HTTP {response.status_code}"
+                elif response.is_error:
+                    raise FetchError(
+                        f"{url}: HTTP {response.status_code}", status=response.status_code
+                    )
+                else:
+                    text = response.text[:max_bytes]
+                    self._write_cache(cache_path, text)
+                    return text
+
+            log.warning(
+                "fetch failed, backing off",
+                extra={"url": url, "attempt": attempt, "error": last_error},
+            )
+            if attempt < MAX_RETRIES:
+                time.sleep(2.0 ** (attempt - 1))
+
+        raise FetchError(f"{url}: {last_error} after {MAX_RETRIES} attempts")
 
     def _request(
         self,

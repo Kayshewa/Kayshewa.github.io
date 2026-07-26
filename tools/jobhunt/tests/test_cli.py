@@ -29,6 +29,17 @@ def sandbox(tmp_path: Path) -> tuple[Path, Path]:
     return config_dir, tmp_path / "data"
 
 
+def mock_links_live(status: int = 200) -> None:
+    """Mock the liveness check on posting links.
+
+    ``run`` HEAD-checks every link it is about to surface, so a test that fetches a
+    board is making these requests whether it thinks about them or not.
+    """
+    respx.route(method="HEAD", url__startswith="https://boards.greenhouse.io/").mock(
+        return_value=httpx.Response(status)
+    )
+
+
 def invoke(sandbox: tuple[Path, Path], *args: str) -> Result:
     config_dir, data_dir = sandbox
     return CliRunner().invoke(
@@ -73,6 +84,7 @@ def test_unknown_company_is_an_error(sandbox: tuple[Path, Path]) -> None:
 @respx.mock
 def test_run_dry_run_writes_nothing(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     result = invoke(sandbox, "run", "--dry-run", "--company", "Cognite", "--no-cache")
     assert result.exit_code == 0
@@ -86,6 +98,7 @@ def test_run_dry_run_writes_nothing(sandbox: tuple[Path, Path]) -> None:
 @respx.mock
 def test_run_stores_and_warns_about_unverified_tokens(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache")
     assert result.exit_code == 0
@@ -151,6 +164,7 @@ def test_sources_check_catches_a_token_pointing_elsewhere(sandbox: tuple[Path, P
 @respx.mock
 def test_dismiss_marks_a_posting(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
     invoke(sandbox, "run", "--company", "Cognite", "--no-cache")
 
     listed = invoke(sandbox, "db", "postings", "--limit", "1")
@@ -188,6 +202,7 @@ def test_bad_config_dir_is_a_clean_error(tmp_path: Path) -> None:
 @respx.mock
 def test_run_writes_a_digest(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
     assert result.exit_code == 0
@@ -203,6 +218,7 @@ def test_run_writes_a_digest(sandbox: tuple[Path, Path]) -> None:
 def test_two_runs_in_one_morning_do_not_double_surface(sandbox: tuple[Path, Path]) -> None:
     """Idempotency: the second run's digest surfaces nothing new (spec §11 phase 6)."""
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     first = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
     second = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
@@ -217,6 +233,7 @@ def test_two_runs_in_one_morning_do_not_double_surface(sandbox: tuple[Path, Path
 @respx.mock
 def test_include_seen_resurfaces(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
     again = invoke(
@@ -229,6 +246,7 @@ def test_include_seen_resurfaces(sandbox: tuple[Path, Path]) -> None:
 @respx.mock
 def test_html_format_writes_both_files(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     invoke(
         sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
@@ -241,8 +259,63 @@ def test_html_format_writes_both_files(sandbox: tuple[Path, Path]) -> None:
 
 
 @respx.mock
+def test_a_dead_link_is_marked_not_dropped(sandbox: tuple[Path, Path]) -> None:
+    """Spec §1: a link we couldn't verify is surfaced as [unverified], never silently cut.
+
+    The role is still real and the company is still hiring — only the URL is doubtful.
+    Dropping it would lose an opportunity to a transient 404.
+    """
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live(404)
+
+    result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+    assert result.exit_code == 0
+    assert "Digest: 1 new roles" in result.output
+    assert "did not resolve" in result.output
+
+    _, data_dir = sandbox
+    digest = next((data_dir.parent / "digests").glob("*.md")).read_text(encoding="utf-8")
+    assert "[unverified]" in digest
+    assert "the posting may have moved" in digest
+
+
+@respx.mock
+def test_link_check_can_be_skipped(sandbox: tuple[Path, Path]) -> None:
+    """--no-link-check makes no liveness requests at all, so none need mocking."""
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    result = invoke(
+        sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
+        "--no-closure-check", "--no-link-check",
+    )
+    assert result.exit_code == 0
+    assert "Digest: 1 new roles" in result.output
+
+
+@respx.mock
+def test_a_board_that_goes_quiet_reaches_the_digest(sandbox: tuple[Path, Path]) -> None:
+    """A board that stops returning jobs must not read as a clean run."""
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
+    first = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+    assert first.exit_code == 0
+
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json={"jobs": []}))
+    second = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+
+    assert second.exit_code == 0  # a warning, not a failure — the board may really be empty
+    assert "may have stopped parsing" in second.output
+
+    _, data_dir = sandbox
+    digest = next((data_dir.parent / "digests").glob("*.md")).read_text(encoding="utf-8")
+    assert "Source health" in digest
+    assert "Cognite (degraded)" in digest
+
+
+@respx.mock
 def test_dry_run_writes_no_digest(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     invoke(sandbox, "run", "--dry-run", "--company", "Cognite", "--no-cache", "--no-llm")
     _, data_dir = sandbox
@@ -256,6 +329,7 @@ def test_missing_api_key_degrades_the_run_not_kills_it(
     """No ANTHROPIC_API_KEY means rule scores only — the digest still gets written."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
 
     result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-closure-check")
     assert result.exit_code == 0
@@ -266,6 +340,7 @@ def test_missing_api_key_degrades_the_run_not_kills_it(
 @respx.mock
 def test_digest_commands(sandbox: tuple[Path, Path]) -> None:
     respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
     invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
 
     listed = invoke(sandbox, "digest", "list")
@@ -292,3 +367,70 @@ def test_digest_show_unknown_date(sandbox: tuple[Path, Path]) -> None:
     result = invoke(sandbox, "digest", "show", "1999-01-01")
     assert result.exit_code != 0
     assert "no digest for" in result.output
+
+
+# ---- discovery -----------------------------------------------------------
+
+
+@respx.mock
+def test_discover_from_a_careers_page(sandbox: tuple[Path, Path]) -> None:
+    respx.get("https://example.com/careers").mock(
+        return_value=httpx.Response(
+            200, html='<a href="https://boards.greenhouse.io/examplecorp">Jobs</a>'
+        )
+    )
+    result = invoke(
+        sandbox, "companies", "discover", "Example Corp",
+        "--careers-url", "https://example.com/careers", "--no-cache",
+    )
+    assert result.exit_code == 0
+    assert "greenhouse" in result.output
+    assert "examplecorp" in result.output
+    assert 'jobhunt companies add "Example Corp" --ats greenhouse --token examplecorp' in result.output
+
+
+@respx.mock
+def test_discover_writes_nothing(sandbox: tuple[Path, Path]) -> None:
+    """A proposal is never a decision — companies.yaml must be untouched (spec §13)."""
+    config_dir, _ = sandbox
+    before = (config_dir / "companies.yaml").read_text(encoding="utf-8")
+
+    respx.get("https://example.com/careers").mock(
+        return_value=httpx.Response(
+            200, html='<a href="https://boards.greenhouse.io/examplecorp">Jobs</a>'
+        )
+    )
+    invoke(
+        sandbox, "companies", "discover", "Example Corp",
+        "--careers-url", "https://example.com/careers", "--no-cache",
+    )
+
+    assert (config_dir / "companies.yaml").read_text(encoding="utf-8") == before
+    assert "Example Corp" not in invoke(sandbox, "companies", "list").output
+
+
+@respx.mock
+def test_discover_reports_a_token_belonging_to_someone_else(sandbox: tuple[Path, Path]) -> None:
+    respx.get("https://boards-api.greenhouse.io/v1/boards/delta").mock(
+        return_value=httpx.Response(200, json={"id": 9, "name": "Delta Air Lines"})
+    )
+    respx.route(host="boards-api.greenhouse.io").mock(return_value=httpx.Response(404))
+
+    result = invoke(sandbox, "companies", "discover", "Delta", "--ats", "greenhouse", "--no-cache")
+    assert result.exit_code == 0
+    assert "belongs to 'Delta Air Lines'" in result.output
+    assert "no proposals" in result.output
+
+
+def test_discover_needs_a_target(sandbox: tuple[Path, Path]) -> None:
+    result = invoke(sandbox, "companies", "discover")
+    assert result.exit_code != 0
+    assert "--all-unresolved" in result.output
+
+
+def test_discover_careers_url_is_single_company(sandbox: tuple[Path, Path]) -> None:
+    result = invoke(
+        sandbox, "companies", "discover", "A Co", "B Co", "--careers-url", "https://x.example",
+    )
+    assert result.exit_code != 0
+    assert "single company" in result.output

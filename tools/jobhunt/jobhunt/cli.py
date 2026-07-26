@@ -20,13 +20,23 @@ from .comp import render as render_comp
 from .config import Config, ConfigError, load_config, save_companies
 from .db import Database, open_db, utcnow
 from .digest import SURFACE_THRESHOLD, ClosedPosting
+from .discover import discover
 from .digest import build as build_digest
-from .digest import latest_digest, list_digests, write as write_digest
+from .digest import latest_digest, list_digests, surfacing_candidates, write as write_digest
 from .http import HttpClient
 from .llm import COST_WARNING_USD, LLMClient, LLMUnavailable, Usage
 from .logging import configure, get_logger
 from .models import ATS, Category, Company, PostingStatus
-from .pipeline import Closure, CollectionResult, assess, collect, detect_closures, run_stats
+from .pipeline import (
+    Closure,
+    CollectionResult,
+    assess,
+    collect,
+    detect_closures,
+    detect_coverage_regressions,
+    run_stats,
+    verify_links,
+)
 from .sources import adapter_for
 from .sources.base import SourceError
 
@@ -86,6 +96,7 @@ def main(
 @click.option("--no-llm", is_flag=True, help="Skip the LLM stage; rule scores only.")
 @click.option("--max-llm-calls", type=int, default=None, help="Cap the number of LLM calls this run.")
 @click.option("--no-closure-check", is_flag=True, help="Skip liveness checks on postings that vanished.")
+@click.option("--no-link-check", is_flag=True, help="Skip liveness checks on links about to be surfaced.")
 @click.option("--format", "fmt", type=click.Choice(["md", "html"]), default="md", show_default=True)
 @pass_ctx
 def run_cmd(
@@ -101,6 +112,7 @@ def run_cmd(
     no_llm: bool,
     max_llm_calls: int | None,
     no_closure_check: bool,
+    no_link_check: bool,
     fmt: str,
 ) -> None:
     """Fetch, filter, score, and write today's digest."""
@@ -137,7 +149,20 @@ def run_cmd(
             run_id = db.start_run(started)
             result = collect(config, http, db=db, companies=targets, now=started)
 
+            notes.extend(detect_coverage_regressions(db, result.health))
+
             usage = _run_llm_stage(result, config, no_llm, max_llm_calls, notes)
+
+            candidates = surfacing_candidates(
+                result.scored, result.new_ids, include_seen=include_seen
+            )
+            if not no_link_check:
+                dead = verify_links(candidates, http)
+                if dead:
+                    notes.append(
+                        f"{dead} of {len(candidates)} surfacing links did not resolve — "
+                        "they are marked [unverified] in the digest"
+                    )
 
             closures: list[Closure] = []
             if not no_closure_check:
@@ -415,6 +440,99 @@ def companies_disable(ctx: Context, name: str) -> None:
     ]
     save_companies(config.config_dir, updated)
     click.echo(f"disabled {company.name}")
+
+
+@companies_group.command("discover")
+@click.argument("names", nargs=-1)
+@click.option("--all-unresolved", is_flag=True, help="Every company with no ATS resolved.")
+@click.option("--careers-url", default=None, help="Read this page for an ATS link (one company only).")
+@click.option("--ats", "ats_filter", multiple=True, type=click.Choice([a.value for a in ATS if a != ATS.UNKNOWN]), help="Probe only these ATSes.")
+@click.option("--limit", type=int, default=10, show_default=True, help="Max companies to work through.")
+@click.option("--no-cache", is_flag=True, help="Bypass the response cache.")
+@pass_ctx
+def companies_discover(
+    ctx: Context,
+    names: tuple[str, ...],
+    all_unresolved: bool,
+    careers_url: str | None,
+    ats_filter: tuple[str, ...],
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """Propose ATS tokens for companies that have none. Never writes anything.
+
+    Most of the watchlist can't be fetched because its ATS token is unknown. This
+    proposes candidates and shows the evidence for each; you decide. Nothing is
+    recorded, because a token that turns out to belong to a different employer would
+    poison the digest silently (spec §13).
+    """
+    config = ctx.config
+
+    if all_unresolved:
+        targets = [c for c in config.companies if c.enabled and c.ats is ATS.UNKNOWN][:limit]
+    elif names:
+        targets = [_lookup(config, name) for name in names]
+    else:
+        raise click.ClickException("name at least one company, or pass --all-unresolved")
+
+    if careers_url and len(targets) != 1:
+        raise click.ClickException("--careers-url applies to a single company")
+    if not targets:
+        click.echo("nothing to discover — every enabled company already has an ATS")
+        return
+
+    wanted = [ATS(value) for value in ats_filter] or None
+    found = 0
+
+    with HttpClient(cache_dir=config.cache_dir, use_cache=not no_cache) as http:
+        for company in targets:
+            click.secho(f"\n{company.name}", bold=True)
+            result = discover(http, company.name, careers_url=careers_url, ats_filter=wanted)
+
+            for error in result.errors:
+                click.secho(f"  ! {error}", fg="yellow")
+
+            for proposal in result.proposals:
+                found += 1
+                click.secho(
+                    f"  → {proposal.ats.value:<16} {proposal.token:<28} {proposal.evidence.value}",
+                    fg="green" if proposal.rank <= 1 else "yellow",
+                )
+                if proposal.board_name:
+                    click.echo(f"      board reports '{proposal.board_name}'")
+                if proposal.postings is not None:
+                    click.echo(f"      {proposal.postings} postings")
+                if proposal.detail:
+                    click.echo(f"      {proposal.detail}")
+                click.echo(f"      {proposal.as_command()}")
+
+            for rejection in result.rejected:
+                click.secho(
+                    f"  ✗ {rejection.ats.value:<16} {rejection.token:<28} "
+                    f"belongs to '{rejection.board_name}' — not yours",
+                    fg="red",
+                )
+
+            if not result.proposals:
+                click.echo(f"  nothing found in {result.tried} probe(s)")
+
+    click.echo()
+    if found:
+        click.echo(
+            f"{found} proposal(s). Nothing was written — add the ones you trust, then run "
+            "`jobhunt sources check --record` to verify them."
+        )
+    else:
+        click.echo("no proposals. Try --careers-url with the company's own careers page.")
+
+
+def _lookup(config: Config, name: str) -> Company:
+    company = config.company(name)
+    if company is None:
+        # Discovery is for companies that may not be in the registry yet, so an
+        # unknown name is a normal input rather than an error.
+        return Company(name=name)
+    return company
 
 
 # ---- sources -------------------------------------------------------------

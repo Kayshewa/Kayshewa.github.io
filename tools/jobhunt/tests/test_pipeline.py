@@ -9,8 +9,8 @@ import respx
 from jobhunt.config import Config
 from jobhunt.db import open_db
 from jobhunt.http import HttpClient
-from jobhunt.models import ATS, Company
-from jobhunt.pipeline import collect, run_stats
+from jobhunt.models import ATS, Company, SourceHealth
+from jobhunt.pipeline import collect, detect_coverage_regressions, run_stats
 from jobhunt.db import utcnow
 
 from .conftest import fixture
@@ -140,3 +140,70 @@ def test_run_stats_summarize_the_run(
     assert stats.sources_ok == 1
     assert stats.sources_failed == 1
     assert stats.errors
+
+
+# ---- coverage regressions -------------------------------------------------
+
+
+def _health(company: str, postings: int, *, ok: bool = True) -> SourceHealth:
+    return SourceHealth(source="greenhouse", company=company, ok=ok, postings=postings)
+
+
+def test_a_source_that_goes_quiet_is_flagged(tmp_path: Path) -> None:
+    """200 OK with zero jobs, after a history of jobs, is the silent-failure case."""
+    with open_db(tmp_path / "j.db") as db:
+        for count in (12, 11, 13):
+            run_id = db.start_run()
+            db.record_health(run_id, [_health("Example Corp", count)])
+
+        health = [_health("Example Corp", 0)]
+        warnings = detect_coverage_regressions(db, health)
+
+    assert len(warnings) == 1
+    assert "Example Corp" in warnings[0]
+    assert health[0].degraded is True
+    assert health[0].error is not None and "up to 13" in health[0].error
+    # Still a successful fetch — this is a warning, not a failed source.
+    assert health[0].ok is True
+
+
+def test_a_source_with_no_history_is_not_flagged(tmp_path: Path) -> None:
+    """First run against a board says nothing; an empty board is a normal starting state."""
+    with open_db(tmp_path / "j.db") as db:
+        assert detect_coverage_regressions(db, [_health("Example Corp", 0)]) == []
+
+
+def test_a_source_that_was_always_empty_is_not_flagged(tmp_path: Path) -> None:
+    with open_db(tmp_path / "j.db") as db:
+        for _ in range(3):
+            run_id = db.start_run()
+            db.record_health(run_id, [_health("Example Corp", 0)])
+        assert detect_coverage_regressions(db, [_health("Example Corp", 0)]) == []
+
+
+def test_failed_fetches_do_not_establish_a_baseline(tmp_path: Path) -> None:
+    """A run where the board errored says nothing about whether it has jobs."""
+    with open_db(tmp_path / "j.db") as db:
+        run_id = db.start_run()
+        db.record_health(run_id, [_health("Example Corp", 9, ok=False)])
+        assert detect_coverage_regressions(db, [_health("Example Corp", 0)]) == []
+
+
+def test_a_source_still_returning_jobs_is_not_flagged(tmp_path: Path) -> None:
+    with open_db(tmp_path / "j.db") as db:
+        run_id = db.start_run()
+        db.record_health(run_id, [_health("Example Corp", 12)])
+        assert detect_coverage_regressions(db, [_health("Example Corp", 12)]) == []
+
+
+def test_history_only_reaches_back_the_lookback_window(tmp_path: Path) -> None:
+    """A board empty for a while stops being news — otherwise the warning never clears."""
+    with open_db(tmp_path / "j.db") as db:
+        run_id = db.start_run()
+        db.record_health(run_id, [_health("Example Corp", 20)])
+        for _ in range(3):
+            run_id = db.start_run()
+            db.record_health(run_id, [_health("Example Corp", 0)])
+
+        assert detect_coverage_regressions(db, [_health("Example Corp", 0)], lookback=2) == []
+        assert detect_coverage_regressions(db, [_health("Example Corp", 0)], lookback=5) != []

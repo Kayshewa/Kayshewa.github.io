@@ -58,7 +58,12 @@ class Digest:
 
     @property
     def source_failures(self) -> list[SourceHealth]:
-        return [h for h in self.health if not h.ok]
+        """Sources worth telling the reader about — dead, or suspiciously quiet.
+
+        Includes degraded-but-successful fetches: a board that returns 200 and no jobs
+        after previously returning jobs is the failure most likely to go unnoticed.
+        """
+        return [h for h in self.health if not h.ok or h.degraded]
 
     @property
     def sources_checked(self) -> int:
@@ -67,6 +72,26 @@ class Digest:
     @property
     def filename(self) -> str:
         return f"{self.run_date.isoformat()}.md"
+
+
+def surfacing_candidates(
+    scored: list[ScoredPosting],
+    new_ids: set[str],
+    *,
+    include_seen: bool = False,
+) -> list[ScoredPosting]:
+    """The postings this run could put in front of a reader, best first.
+
+    Shared with the caller so the link check and the digest agree on exactly which
+    postings matter — a liveness check against a different set than the one rendered
+    would be worse than none, because it would look like coverage it isn't.
+    """
+    eligible = [
+        item
+        for item in scored
+        if (include_seen or item.posting.id in new_ids) and item.score >= WATCH_LIST_MIN
+    ]
+    return sorted(eligible, key=lambda item: item.score, reverse=True)
 
 
 def build(
@@ -87,13 +112,10 @@ def build(
     A posting appears in a digest once, when first surfaced (spec §8) — hence the
     ``new_ids`` filter. ``include_seen`` overrides it for testing.
     """
-    eligible = [
-        item for item in scored if include_seen or item.posting.id in new_ids
-    ]
-    ranked = sorted(eligible, key=lambda item: item.score, reverse=True)
+    ranked = surfacing_candidates(scored, new_ids, include_seen=include_seen)
 
     top = [item for item in ranked if item.score >= SURFACE_THRESHOLD]
-    watch = [item for item in ranked if WATCH_LIST_MIN <= item.score < SURFACE_THRESHOLD]
+    watch = [item for item in ranked if item.score < SURFACE_THRESHOLD]
 
     companies_with_hits = {item.posting.company for item in top}
     checked = [h.company for h in health if h.ok]
@@ -139,6 +161,11 @@ def posted_label(item: ScoredPosting) -> str:
     return stamp
 
 
+def link_suffix(item: ScoredPosting) -> str:
+    """``[unverified]`` next to a link whose liveness check failed (spec §12)."""
+    return " [unverified]" if "link_unverified" in item.posting.flags else ""
+
+
 def caveats(item: ScoredPosting) -> list[str]:
     """Flags a reader must see before acting on the row.
 
@@ -149,6 +176,8 @@ def caveats(item: ScoredPosting) -> list[str]:
     flags = set(item.posting.flags) | set(item.report.flags)
     if "unverified_source" in flags:
         notes.append("source not verified — confirm the employer before applying")
+    if "link_unverified" in flags:
+        notes.append("link did not resolve when checked — the posting may have moved")
     if "timezone_restricted" in flags:
         notes.append("remote, but pinned to a timezone that excludes US Central")
     if "needs_classification" in flags:
@@ -290,7 +319,7 @@ def _markdown_entry(index: int, item: ScoredPosting) -> list[str]:
             lines.append(f"> ⚠️ {note}")
         lines.append("")
 
-    lines += [f"[Apply →]({item.posting.url})", "", "---", ""]
+    lines += [f"[Apply →]({item.posting.url}){link_suffix(item)}", "", "---", ""]
     return lines
 
 
@@ -389,6 +418,7 @@ def render_html(digest: Digest) -> str:
             parts.append(f'<p class="warn">{esc(note)}</p>')
         parts.append(
             f'<a class="apply" href="{esc(str(item.posting.url))}">Apply →</a>'
+            f"{esc(link_suffix(item))}"
         )
         parts.append("</div>")
 

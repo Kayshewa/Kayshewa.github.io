@@ -13,10 +13,11 @@ from .config import Config
 from .db import Database, utcnow
 from .filters import FilterReport, apply_filters
 from .http import HttpClient
+from .llm import LLMAssessment, LLMClient, final_score
 from .logging import get_logger
-from .models import Company, Posting, RunStats, SourceHealth
+from .models import Company, CompSource, Posting, RunStats, SourceHealth
 from .normalize import to_posting
-from .scoring import ScoreBreakdown, rule_score
+from .scoring import LLM_STAGE_THRESHOLD, ScoreBreakdown, rule_score
 from .sources import adapter_for
 from .sources.base import SourceDegraded, SourceError
 
@@ -31,10 +32,29 @@ class ScoredPosting:
     report: FilterReport
     breakdown: ScoreBreakdown
     company: Company
+    assessment: LLMAssessment | None = None
+
+    @property
+    def rule_score(self) -> int:
+        return self.breakdown.total
 
     @property
     def score(self) -> int:
-        return self.breakdown.total
+        """The score to rank and surface on: blended when Stage 2 ran, rule otherwise."""
+        if self.assessment is None:
+            return self.breakdown.total
+        return final_score(self.breakdown.total, self.assessment.fit_score)
+
+    @property
+    def why_it_fits(self) -> list[str]:
+        return self.assessment.why_it_fits if self.assessment else []
+
+    @property
+    def watch_outs(self) -> list[str]:
+        if self.assessment:
+            return self.assessment.watch_outs
+        penalties = [p.detail for p in self.breakdown.penalties]
+        return penalties or ["not assessed — rule score only"]
 
 
 @dataclass(slots=True)
@@ -166,6 +186,64 @@ def _evaluate(
     posting.rule_score = breakdown.total
     result.scored.append(
         ScoredPosting(posting=posting, report=report, breakdown=breakdown, company=company)
+    )
+
+
+def assess(
+    result: CollectionResult,
+    llm: LLMClient,
+    config: Config,
+    *,
+    threshold: int = LLM_STAGE_THRESHOLD,
+    max_calls: int | None = None,
+    estimate_comp: bool = True,
+) -> None:
+    """Run Stage 2 over the postings that cleared the rule threshold (spec §7.2).
+
+    Mutates ``result`` in place. Cheap deterministic scoring has already gated this,
+    so only the survivors cost money; ``max_calls`` bounds the bill further.
+    """
+    candidates = [item for item in result.scored if item.breakdown.total >= threshold]
+    candidates.sort(key=lambda item: item.breakdown.total, reverse=True)
+
+    if max_calls is not None:
+        skipped = candidates[max_calls:]
+        for item in skipped:
+            item.posting.flags.append("llm_skipped_call_cap")
+        candidates = candidates[:max_calls]
+        if skipped:
+            log.warning(
+                "LLM call cap reached — remaining postings keep their rule score",
+                extra={"capped_at": max_calls, "skipped": len(skipped)},
+            )
+
+    for item in candidates:
+        assessment = llm.assess(item.posting, item.breakdown, config)
+        for flag in assessment.flags:
+            if flag not in item.posting.flags:
+                item.posting.flags.append(flag)
+
+        if assessment.assessment is not None:
+            item.assessment = assessment.assessment
+            item.posting.final_score = item.score
+
+        # Comp estimation is a second call, so only spend it where comp is the
+        # missing piece — a published range is authoritative and needs no estimate.
+        if estimate_comp and item.report.comp.source is CompSource.UNKNOWN:
+            estimated = llm.estimate_comp(item.posting)
+            if estimated is not None:
+                item.posting.comp = estimated
+                item.report.comp = estimated
+                item.posting.flags.append("comp_estimated")
+
+    log.info(
+        "llm stage complete",
+        extra={
+            "assessed": len(candidates),
+            "calls": llm.usage.calls,
+            "failures": llm.usage.failures,
+            "estimated_usd": round(llm.usage.estimated_usd, 2),
+        },
     )
 
 

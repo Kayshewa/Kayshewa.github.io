@@ -180,3 +180,115 @@ def test_bad_config_dir_is_a_clean_error(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["--config-dir", str(tmp_path / "nope"), "companies", "list"])
     assert result.exit_code != 0
     assert "config directory not found" in result.output
+
+
+# ---- digest flow ---------------------------------------------------------
+
+
+@respx.mock
+def test_run_writes_a_digest(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+    assert result.exit_code == 0
+    assert "Digest:" in result.output
+
+    _, data_dir = sandbox
+    digests = list((data_dir.parent / "digests").glob("*.md"))
+    assert len(digests) == 1
+    assert digests[0].read_text(encoding="utf-8").startswith("# Job Digest")
+
+
+@respx.mock
+def test_two_runs_in_one_morning_do_not_double_surface(sandbox: tuple[Path, Path]) -> None:
+    """Idempotency: the second run's digest surfaces nothing new (spec §11 phase 6)."""
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    first = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+    second = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+
+    assert "Digest: 1 new roles" in first.output
+    assert "Digest: 0 new roles" in second.output
+
+    _, data_dir = sandbox
+    assert len(list((data_dir.parent / "digests").glob("*.md"))) == 1  # one file, overwritten
+
+
+@respx.mock
+def test_include_seen_resurfaces(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+    again = invoke(
+        sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
+        "--no-closure-check", "--include-seen",
+    )
+    assert "Digest: 1 new roles" in again.output
+
+
+@respx.mock
+def test_html_format_writes_both_files(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    invoke(
+        sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
+        "--no-closure-check", "--format", "html",
+    )
+    _, data_dir = sandbox
+    digest_dir = data_dir.parent / "digests"
+    assert len(list(digest_dir.glob("*.html"))) == 1
+    assert len(list(digest_dir.glob("*.md"))) == 1
+
+
+@respx.mock
+def test_dry_run_writes_no_digest(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    invoke(sandbox, "run", "--dry-run", "--company", "Cognite", "--no-cache", "--no-llm")
+    _, data_dir = sandbox
+    assert not (data_dir.parent / "digests").exists()
+
+
+@respx.mock
+def test_missing_api_key_degrades_the_run_not_kills_it(
+    sandbox: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No ANTHROPIC_API_KEY means rule scores only — the digest still gets written."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+
+    result = invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-closure-check")
+    assert result.exit_code == 0
+    assert "LLM stage unavailable" in result.output
+    assert "Digest:" in result.output
+
+
+@respx.mock
+def test_digest_commands(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+
+    listed = invoke(sandbox, "digest", "list")
+    assert listed.exit_code == 0
+    assert ".md" in listed.output
+
+    latest = invoke(sandbox, "digest", "latest")
+    assert latest.exit_code == 0
+    assert "# Job Digest" in latest.output
+
+    stem = listed.output.split()[0]
+    shown = invoke(sandbox, "digest", "show", stem)
+    assert shown.exit_code == 0
+    assert "# Job Digest" in shown.output
+
+
+def test_digest_latest_with_no_digests(sandbox: tuple[Path, Path]) -> None:
+    result = invoke(sandbox, "digest", "latest")
+    assert result.exit_code != 0
+    assert "no digests" in result.output
+
+
+def test_digest_show_unknown_date(sandbox: tuple[Path, Path]) -> None:
+    result = invoke(sandbox, "digest", "show", "1999-01-01")
+    assert result.exit_code != 0
+    assert "no digest for" in result.output

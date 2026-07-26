@@ -19,10 +19,14 @@ from . import __version__
 from .comp import render as render_comp
 from .config import Config, ConfigError, load_config, save_companies
 from .db import Database, open_db, utcnow
+from .digest import SURFACE_THRESHOLD, ClosedPosting
+from .digest import build as build_digest
+from .digest import latest_digest, list_digests, write as write_digest
 from .http import HttpClient
+from .llm import COST_WARNING_USD, LLMClient, LLMUnavailable, Usage
 from .logging import configure, get_logger
 from .models import ATS, Category, Company, PostingStatus
-from .pipeline import CollectionResult, collect, run_stats
+from .pipeline import Closure, CollectionResult, assess, collect, detect_closures, run_stats
 from .sources import adapter_for
 from .sources.base import SourceError
 
@@ -71,13 +75,18 @@ def main(
 
 
 @main.command("run")
-@click.option("--dry-run", is_flag=True, help="Fetch and score, but write nothing to the DB.")
+@click.option("--dry-run", is_flag=True, help="Fetch and score, but write nothing to the DB or disk.")
 @click.option("--company", "company_names", multiple=True, help="Limit to these companies (repeatable).")
 @click.option("--no-cache", is_flag=True, help="Bypass the 6-hour response cache.")
 @click.option("--limit", type=int, default=20, show_default=True, help="How many postings to print.")
 @click.option("--min-score", type=int, default=60, show_default=True, help="Hide roles scoring below this.")
 @click.option("--explain", is_flag=True, help="Show the score breakdown for each role.")
 @click.option("--show-rejected", is_flag=True, help="List what the hard filters dropped, and why.")
+@click.option("--include-seen", is_flag=True, help="Re-surface postings already shown in a past digest.")
+@click.option("--no-llm", is_flag=True, help="Skip the LLM stage; rule scores only.")
+@click.option("--max-llm-calls", type=int, default=None, help="Cap the number of LLM calls this run.")
+@click.option("--no-closure-check", is_flag=True, help="Skip liveness checks on postings that vanished.")
+@click.option("--format", "fmt", type=click.Choice(["md", "html"]), default="md", show_default=True)
 @pass_ctx
 def run_cmd(
     ctx: Context,
@@ -88,12 +97,13 @@ def run_cmd(
     min_score: int,
     explain: bool,
     show_rejected: bool,
+    include_seen: bool,
+    no_llm: bool,
+    max_llm_calls: int | None,
+    no_closure_check: bool,
+    fmt: str,
 ) -> None:
-    """Fetch, filter, and rule-score every enabled source.
-
-    Phase 2: hard filters and the Stage 1 score. The LLM fit assessment and the
-    Markdown digest arrive in Phases 4 and 5.
-    """
+    """Fetch, filter, score, and write today's digest."""
     config = ctx.config
     targets = _resolve_companies(config, company_names)
 
@@ -113,23 +123,92 @@ def run_cmd(
         show_rejected=show_rejected,
         unverified=unverified,
     )
+    notes: list[str] = []
 
     with HttpClient(cache_dir=config.cache_dir, use_cache=not no_cache) as http:
         if dry_run:
             result = collect(config, http, db=None, companies=targets, now=started)
+            _run_llm_stage(result, config, no_llm, max_llm_calls, notes)
             _report(result, options, dry_run=True)
+            _echo_digest_summary(result, notes)
             return
 
         with open_db(config.db_path) as db:
             run_id = db.start_run(started)
             result = collect(config, http, db=db, companies=targets, now=started)
+
+            usage = _run_llm_stage(result, config, no_llm, max_llm_calls, notes)
+
+            closures: list[Closure] = []
+            if not no_closure_check:
+                seen = {posting.id for posting in result.postings}
+                closures = detect_closures(db, http, seen)
+
+            digest = build_digest(
+                result.scored,
+                run_date=started.date(),
+                new_ids=result.new_ids,
+                health=result.health,
+                postings_checked=len(result.postings),
+                skipped=result.skipped,
+                closed=[
+                    ClosedPosting(title=c.title, company=c.company, url=c.url) for c in closures
+                ],
+                unverified=unverified,
+                llm_usage=usage,
+                include_seen=include_seen,
+            )
+            digest.notes = notes
+
+            path = write_digest(digest, config.digest_dir, fmt=fmt)
+            db.mark_surfaced([item.posting.id for item in digest.top_matches])
+
             stats = run_stats(result, started)
             db.record_health(run_id, result.health)
             db.finish_run(run_id, stats)
+
             _report(result, options, dry_run=False)
+            click.echo()
+            click.echo(
+                f"Digest: {len(digest.top_matches)} new roles ≥{SURFACE_THRESHOLD}, "
+                f"{len(digest.watch_list)} on the watch list → {path}"
+            )
+            _echo_digest_summary(result, notes)
 
     if result.sources_failed:
         sys.exit(1)
+
+
+def _run_llm_stage(
+    result: CollectionResult,
+    config: Config,
+    no_llm: bool,
+    max_llm_calls: int | None,
+    notes: list[str],
+) -> Usage | None:
+    """Run Stage 2 if it's available. A missing key degrades the run, never kills it."""
+    if no_llm:
+        notes.append("LLM stage skipped (--no-llm) — scores are rule-based only")
+        return None
+    try:
+        llm = LLMClient()
+    except LLMUnavailable as exc:
+        notes.append(f"LLM stage unavailable: {exc}")
+        log.warning("llm stage unavailable", extra={"reason": str(exc)})
+        return None
+
+    assess(result, llm, config, max_calls=max_llm_calls)
+    if llm.usage.over_budget:
+        notes.append(
+            f"run cost ~${llm.usage.estimated_usd:.2f}, above the "
+            f"${COST_WARNING_USD:.0f} warning threshold"
+        )
+    return llm.usage
+
+
+def _echo_digest_summary(result: CollectionResult, notes: list[str]) -> None:
+    for note in notes:
+        click.secho(f"⚠ {note}", fg="yellow")
 
 
 def _resolve_companies(config: Config, names: tuple[str, ...]) -> list[Company]:
@@ -173,7 +252,11 @@ def _report(result: CollectionResult, options: ReportOptions, *, dry_run: bool) 
     ranked = result.ranked(options.min_score)
     if ranked:
         click.echo()
-        click.echo(f"Roles scoring ≥{options.min_score} (rule score only — LLM stage is Phase 4):")
+        assessed = sum(1 for item in ranked if item.assessment is not None)
+        basis = (
+            f"{assessed} LLM-assessed" if assessed else "rule score only, no LLM assessment"
+        )
+        click.echo(f"Roles scoring ≥{options.min_score} ({basis}):")
         for item in ranked[: options.limit]:
             posting = item.posting
             location = posting.location or "location not stated"
@@ -501,6 +584,46 @@ def db_postings(ctx: Context, company: str | None, limit: int) -> None:
         flag = "" if row["company_token_verified"] else "  [unverified source]"
         click.echo(f"{row['id'][:12]}  {row['company']:<16} {row['title']}{flag}")
         click.echo(f"              {row['location'] or 'location not stated'} · {row['url']}")
+
+
+@main.group("digest")
+def digest_group() -> None:
+    """Read past digests."""
+
+
+@digest_group.command("latest")
+@pass_ctx
+def digest_latest(ctx: Context) -> None:
+    """Print the most recent digest."""
+    path = latest_digest(ctx.config.digest_dir)
+    if path is None:
+        raise click.ClickException(
+            f"no digests in {ctx.config.digest_dir} — run `jobhunt run` first"
+        )
+    click.echo(path.read_text(encoding="utf-8"))
+
+
+@digest_group.command("list")
+@pass_ctx
+def digest_list(ctx: Context) -> None:
+    """List stored digests, newest first."""
+    paths = list_digests(ctx.config.digest_dir)
+    if not paths:
+        click.echo(f"no digests in {ctx.config.digest_dir}")
+        return
+    for path in paths:
+        click.echo(f"{path.stem}  {path}")
+
+
+@digest_group.command("show")
+@click.argument("digest_date")
+@pass_ctx
+def digest_show(ctx: Context, digest_date: str) -> None:
+    """Print the digest for a date (YYYY-MM-DD)."""
+    path = ctx.config.digest_dir / f"{digest_date}.md"
+    if not path.exists():
+        raise click.ClickException(f"no digest for {digest_date}")
+    click.echo(path.read_text(encoding="utf-8"))
 
 
 @main.command("dismiss")

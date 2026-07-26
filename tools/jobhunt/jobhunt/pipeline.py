@@ -15,7 +15,7 @@ from .filters import FilterReport, apply_filters
 from .http import HttpClient
 from .llm import LLMAssessment, LLMClient, final_score
 from .logging import get_logger
-from .models import Company, CompSource, Posting, RunStats, SourceHealth
+from .models import Company, CompSource, Posting, PostingStatus, RunStats, SourceHealth
 from .normalize import to_posting
 from .scoring import LLM_STAGE_THRESHOLD, ScoreBreakdown, rule_score
 from .sources import adapter_for
@@ -245,6 +245,55 @@ def assess(
             "estimated_usd": round(llm.usage.estimated_usd, 2),
         },
     )
+
+
+@dataclass(slots=True)
+class Closure:
+    """A previously-known posting that has stopped resolving."""
+
+    id: str
+    title: str
+    company: str
+    url: str
+
+
+def detect_closures(
+    db: Database,
+    http: HttpClient,
+    seen_ids: set[str],
+    *,
+    limit: int = 40,
+) -> list[Closure]:
+    """Find postings that vanished since we last saw them (spec §8).
+
+    Only checks rows this run *didn't* see — anything the board still lists is alive
+    by definition. Each check is a live request, so the count is capped; unchecked
+    rows keep their current status rather than being guessed at.
+    """
+    candidates = [
+        row
+        for row in db.list_postings()
+        if row["id"] not in seen_ids
+        and row["status"] in {PostingStatus.ACTIVE.value, PostingStatus.SURFACED.value}
+    ]
+
+    closures: list[Closure] = []
+    for row in candidates[:limit]:
+        if http.url_resolves(row["url"]):
+            continue
+        db.set_status(row["id"], PostingStatus.CLOSED)
+        closures.append(
+            Closure(id=row["id"], title=row["title"], company=row["company"], url=row["url"])
+        )
+        log.info("posting closed", extra={"company": row["company"], "title": row["title"]})
+
+    if len(candidates) > limit:
+        log.warning(
+            "closure check capped",
+            extra={"candidates": len(candidates), "checked": limit},
+        )
+
+    return closures
 
 
 def _dedupe_within_run(postings: list[Posting]) -> list[Posting]:

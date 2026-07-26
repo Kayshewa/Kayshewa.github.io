@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AC Coil Efficiency Tracker</title>
+<meta name="description" content="Track air-conditioner cooling capacity over time from ecobee runtime reports, to decide when coil cleaning is actually due.">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">Ecobee runtime reports &middot; nothing leaves this browser</p>
+  <h1>AC coil efficiency tracker</h1>
+  <p class="lede">Drop in each monthly runtime report as it arrives. This measures how much cooling
+  your system actually delivers on nights when the compressor runs flat out, corrects for the weather,
+  and tracks it over time &mdash; so coil cleaning is scheduled on evidence rather than a calendar.</p>
+</header>
+
+<section class="drop" id="drop">
+  <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+  <button class="btn" id="pick">Choose CSV files</button>
+  <p>or drag them here. Add as many months as you like &mdash; overlapping days are
+  de-duplicated, and everything is stored in this browser between visits.</p>
+</section>
+
+<div class="msgs" id="msgs"></div>
+
+<section id="empty" class="note">
+  <h3>Getting the file from ecobee</h3>
+  <ul>
+    <li>Sign in at <b>ecobee.com</b> &rarr; your thermostat &rarr; <b>Home IQ</b> &rarr; <b>System Monitor</b>,
+      then <b>Download data</b>.</li>
+    <li>Pick a date range and download the <b>runtime report</b> CSV. Each file may cover up to about
+      a month of 5-minute readings.</li>
+    <li>The file starts with a few <code>#,Thermostat,&hellip;</code> lines followed by a
+      <code>Date,Time,&hellip;</code> header. That is the one this tool reads.</li>
+  </ul>
+  <p>You need at least one month of cooling-season data before a trend means anything, and the
+  measurement only works on nights when the compressor runs continuously for several hours &mdash;
+  typically because the setpoint is well below what the system can reach.</p>
+</section>
+
+<div id="results" class="hidden" style="display:flex;flex-direction:column;gap:inherit">
+
+  <div id="summary" style="display:flex;flex-direction:column;gap:clamp(22px,3.4vw,38px)"></div>
+
+  <div id="charts" style="display:flex;flex-direction:column;gap:clamp(22px,3.4vw,38px)">
+    <section class="panel">
+      <div class="phead">
+        <div class="t">
+          <h2>Weather-normalized cooling capacity</h2>
+          <p>Sensible cooling delivered per hour at full compressor load, adjusted for outdoor
+          temperature, starting indoor temperature and indoor dewpoint. This is the number that
+          falls as the system degrades.</p>
+        </div>
+        <div class="legend">
+          <span><i class="sw"></i>One night</span>
+          <span><i class="sw line"></i>Fitted decay</span>
+          <span><i class="sw mk"></i>Cleaning</span>
+        </div>
+      </div>
+      <div class="chart" id="c1"><div class="tip" id="t1"></div></div>
+    </section>
+
+    <section class="panel">
+      <div class="phead">
+        <div class="t">
+          <h2>Raw pull-down</h2>
+          <p>The unadjusted measurement behind it &mdash; degrees the house actually dropped during
+          the run window. Noisier, because hot nights fight a bigger heat load.</p>
+        </div>
+        <div class="legend">
+          <span><i class="sw"></i>One night</span>
+          <span><i class="sw line"></i><span id="malabel">Rolling average</span></span>
+          <span><i class="sw mk"></i>Cleaning</span>
+        </div>
+      </div>
+      <div class="chart" id="c2"><div class="tip" id="t2"></div></div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="note">
+      <h3>Cleaning log</h3>
+      <div class="row">
+        <label for="cleandate">Date cleaned</label>
+        <input type="date" id="cleandate">
+        <button class="btn ghost" id="addclean">Add</button>
+      </div>
+      <div class="tags" id="cleanlist"></div>
+    </section>
+
+    <section class="note">
+      <h3>Measurement window</h3>
+      <div class="row">
+        <label for="hours">Hours of continuous run</label>
+        <select id="hours"></select>
+      </div>
+      <p id="sens"></p>
+    </section>
+  </div>
+
+  <div class="grid2" id="interp">
+    <section class="note">
+      <h3>Where the loss is coming from</h3>
+      <p id="latent"></p>
+      <p>Comparing the trend in cooling against the trend in moisture removal separates an airflow
+      restriction from a genuine loss of capacity. It cannot tell dirty condenser coils from low
+      refrigerant &mdash; logging a cleaning date above and watching for a step is what does that.</p>
+    </section>
+    <section class="note">
+      <h3>How the envelope is handled</h3>
+      <p id="envelope"></p>
+      <p>The house heat gain is fitted from periods when the compressor is <em>off</em>, never from
+      the pull-down itself. Fitting it on the pull-down lets it soak up the lag of furniture and
+      structure catching up with the air, which drives it roughly ten times too high and can flip
+      the sign of the result.</p>
+    </section>
+  </div>
+
+  <details>
+    <summary>Nightly measurements &middot; <span id="tcount"></span></summary>
+    <div class="dbody flush">
+      <div class="tw"><table><thead><tr>
+        <th>Night</th><th>Normalized (&deg;F/hr)</th><th>Raw cap (&deg;F/hr)</th><th>Drop (&deg;F)</th>
+        <th>Start indoor</th><th>Mean outdoor</th><th>Dewpoint</th><th>Moisture (g/kg)</th>
+      </tr></thead><tbody id="tbody"></tbody></table></div>
+    </div>
+  </details>
+
+</div>
+
+<details>
+  <summary>Method &amp; limits</summary>
+  <div class="dbody">
+    <p>When the compressor runs continuously at full load, indoor temperature follows
+    <code>dTin/dt = b&middot;(Tout &minus; Tin) &minus; a</code>, where <code>b</code> is the envelope
+    coefficient and <code>a</code> is delivered sensible cooling in &deg;F/hr of house thermal mass.
+    Each qualifying night gives one measurement of <code>a</code>. Those are regressed in logs on
+    outdoor temperature, starting indoor temperature, indoor dewpoint and elapsed days, with
+    Newey&ndash;West standard errors because consecutive nights are correlated. The day coefficient is
+    the reported trend.</p>
+    <ul>
+      <li>This measures <b>delivered capacity, not efficiency in the COP or EER sense</b>. Without
+      power data there is no energy-in figure; capacity is simply what fouling degrades.</li>
+      <li>Outdoor temperature is ecobee's weather-station feed, updated hourly &mdash; not a sensor at
+      your house.</li>
+      <li>Thermal mass is assumed constant. Adding or removing a lot of furniture, or a long stretch
+      with windows open, will read as drift.</li>
+      <li>Single-stage cooling is assumed. If your system modulates or has a second stage, nights are
+      not directly comparable and the tool will say so on upload.</li>
+      <li>A trend is not a diagnosis. It tells you something is degrading and roughly how fast; the
+      cleaning log is what turns that into a cause.</li>
+    </ul>
+  </div>
+</details>
+
+<details>
+  <summary>Stored data</summary>
+  <div class="dbody">
+    <p>Everything stays in this browser's local storage &mdash; no account, no upload, no server.
+    Clearing site data or switching browsers loses it, so export a backup if it matters.</p>
+    <div class="tags" id="filelist"></div>
+    <div class="row">
+      <button class="btn ghost" id="export">Export backup</button>
+      <button class="btn ghost" id="importbtn">Restore backup</button>
+      <button class="btn danger" id="clear">Delete everything</button>
+      <input type="file" id="importfile" accept=".json,application/json" hidden>
+    </div>
+  </div>
+</details>
+
+<footer>
+  Reads ecobee runtime report CSVs at 5-minute resolution. Overlapping days are de-duplicated on
+  import, so re-uploading a month you already added is harmless.
+</footer>
+
+</div>
+<script src="analysis.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

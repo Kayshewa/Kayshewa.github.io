@@ -87,6 +87,9 @@ poisons the digest without any visible error.
 ## What you must not do
 
 - Don't apply to anything, contact anyone, or draft an outbound message unless asked.
+- Don't run `jobhunt publish`, or commit `<repo>/jobhunt/`, unless the user asks in
+  this conversation. Publishing puts the digest on a public, indexable URL; that it
+  was wanted last week is not consent for today.
 - Don't scrape LinkedIn, Indeed, Glassdoor, or ZipRecruiter, or add them as sources.
 - Don't edit `config/companies.yaml` to work around a failing source. Report it.
 - Don't commit `digests/`, `data/`, or `config/resume.md` — this repository is public
@@ -98,6 +101,7 @@ poisons the digest without any visible error.
 uv run jobhunt db stats                                    # surfaced count over time
 uv run jobhunt dismiss POSTING_ID                          # never show this one again
 uv run jobhunt run --explain --show-rejected --min-score 0 # why a role scored what it did
+uv run jobhunt publish                                     # only when asked — see above
 ```
 
 Full scheduling setup (cron, launchd, timezone handling) is in

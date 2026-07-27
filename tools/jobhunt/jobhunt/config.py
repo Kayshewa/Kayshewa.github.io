@@ -18,6 +18,7 @@ from .models import Company
 
 CONFIG_DIR_ENV = "JOBHUNT_CONFIG_DIR"
 DATA_DIR_ENV = "JOBHUNT_DATA_DIR"
+SITE_DIR_ENV = "JOBHUNT_SITE_DIR"
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -168,6 +169,17 @@ class Config(BaseModel):
     def digest_dir(self) -> Path:
         return self.data_dir.parent / "digests"
 
+    @property
+    def site_dir(self) -> Path:
+        """Where ``jobhunt publish`` writes, inside the public GitHub Pages site.
+
+        Derived from the repository rather than from ``data_dir``: this is a property
+        of where the site lives, not of where run state happens to be pointed. Two
+        levels above the tool is the repository root, so digests are served from
+        ``/jobhunt/`` and the existing landing page is untouched.
+        """
+        return default_site_dir()
+
     def company(self, name: str) -> Company | None:
         """Case-insensitive lookup by display name."""
         needle = name.strip().lower()
@@ -193,6 +205,12 @@ def default_config_dir() -> Path:
 def default_data_dir() -> Path:
     override = os.environ.get(DATA_DIR_ENV)
     return Path(override).expanduser() if override else project_root() / "data"
+
+
+def default_site_dir() -> Path:
+    """``<repo>/jobhunt`` — the published-digest directory in the Pages site."""
+    override = os.environ.get(SITE_DIR_ENV)
+    return Path(override).expanduser() if override else project_root().parent.parent / "jobhunt"
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

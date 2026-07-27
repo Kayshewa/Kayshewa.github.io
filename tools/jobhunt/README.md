@@ -100,6 +100,8 @@ jobhunt companies discover [NAME]... [--all-unresolved] [--careers-url URL] [--a
 jobhunt sources check [--record] [--no-cache]
 jobhunt db init | stats | postings [--company NAME] [--limit N]
 jobhunt digest latest | list | show DATE
+jobhunt publish [--out DIR] [--limit N] [--yes]
+jobhunt unpublish [--out DIR] [--yes]
 jobhunt dismiss POSTING_ID
 ```
 
@@ -126,6 +128,35 @@ Override locations with `JOBHUNT_CONFIG_DIR` / `JOBHUNT_DATA_DIR`.
 `Kayshewa.github.io` is a public GitHub Pages site. `.gitignore` covers `data/`,
 `digests/`, `.cache/`, `.env`, and `config/resume.md` — a committed digest or resume
 would be world-readable. Don't remove those entries.
+
+## Publishing digests to the site
+
+`jobhunt publish` copies rendered digests into `<repo>/jobhunt/`, so they're served at
+`/jobhunt/` alongside the existing landing page.
+
+```bash
+uv run jobhunt run --format html     # publishing needs the HTML render
+uv run jobhunt publish               # prompts; --yes to skip
+git add jobhunt && git commit -m 'publish digest' && git push
+```
+
+**These pages are public and search-indexable.** They name the employers being
+tracked, the compensation sought, and the assessment behind each match — readable by
+a current employer, by the companies listed, and by anyone who finds the URL. That is
+what publishing means here; it is deliberate, not a leak.
+
+Two properties keep the blast radius where you put it:
+
+- **Only rendered digests are copied.** `publish` reads no database, no profile, and
+  never `config/resume.md`. If a fact isn't in the digest HTML, it can't reach the site.
+- **It's a separate command.** A digest never becomes public as a side effect of
+  collecting jobs. `jobhunt unpublish` removes everything it wrote, touching nothing
+  else in the directory.
+
+Removing the files stops them being served; anything already crawled or archived
+elsewhere is outside the repo's control.
+
+Override the destination with `--out` or `JOBHUNT_SITE_DIR`.
 
 ## Fetch etiquette
 

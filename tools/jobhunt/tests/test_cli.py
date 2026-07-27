@@ -434,3 +434,81 @@ def test_discover_careers_url_is_single_company(sandbox: tuple[Path, Path]) -> N
     )
     assert result.exit_code != 0
     assert "single company" in result.output
+
+
+# ---- publishing ----------------------------------------------------------
+
+
+@respx.mock
+def test_publish_and_unpublish_round_trip(sandbox: tuple[Path, Path]) -> None:
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
+    invoke(
+        sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
+        "--no-closure-check", "--format", "html",
+    )
+
+    _, data_dir = sandbox
+    site = data_dir.parent / "site"
+
+    published = invoke(sandbox, "publish", "--out", str(site), "--yes")
+    assert published.exit_code == 0
+    assert "published 1 digest" in published.output
+    assert (site / "index.html").exists()
+    assert len(list(site.glob("2*.html"))) == 1
+
+    removed = invoke(sandbox, "unpublish", "--out", str(site), "--yes")
+    assert removed.exit_code == 0
+    assert list(site.glob("*.html")) == []
+
+
+@respx.mock
+def test_publish_needs_an_html_digest(sandbox: tuple[Path, Path]) -> None:
+    """A Markdown-only digest can't be published, and says what to run instead."""
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
+    invoke(sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm", "--no-closure-check")
+
+    _, data_dir = sandbox
+    result = invoke(sandbox, "publish", "--out", str(data_dir.parent / "site"), "--yes")
+
+    assert result.exit_code != 0
+    assert "--format html" in result.output
+
+
+def test_publish_with_no_digests_at_all(sandbox: tuple[Path, Path]) -> None:
+    _, data_dir = sandbox
+    result = invoke(sandbox, "publish", "--out", str(data_dir.parent / "site"), "--yes")
+    assert result.exit_code != 0
+    assert "no digests to publish" in result.output
+
+
+@respx.mock
+def test_publish_warns_before_making_anything_public(sandbox: tuple[Path, Path]) -> None:
+    """Declining the prompt must publish nothing."""
+    respx.get(JOBS_URL).mock(return_value=httpx.Response(200, json=fixture("greenhouse_jobs.json")))
+    mock_links_live()
+    invoke(
+        sandbox, "run", "--company", "Cognite", "--no-cache", "--no-llm",
+        "--no-closure-check", "--format", "html",
+    )
+
+    config_dir, data_dir = sandbox
+    site = data_dir.parent / "site"
+    result = CliRunner().invoke(
+        main,
+        ["--config-dir", str(config_dir), "--data-dir", str(data_dir),
+         "publish", "--out", str(site)],
+        input="n\n",
+    )
+
+    assert result.exit_code != 0
+    assert "public and search-indexable" in result.output
+    assert not site.exists()
+
+
+def test_unpublish_on_a_directory_that_was_never_published(sandbox: tuple[Path, Path]) -> None:
+    _, data_dir = sandbox
+    result = invoke(sandbox, "unpublish", "--out", str(data_dir.parent / "site"), "--yes")
+    assert result.exit_code == 0
+    assert "nothing published" in result.output

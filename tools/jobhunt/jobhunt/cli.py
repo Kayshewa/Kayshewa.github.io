@@ -21,6 +21,7 @@ from .config import Config, ConfigError, load_config, save_companies
 from .db import Database, open_db, utcnow
 from .digest import SURFACE_THRESHOLD, ClosedPosting
 from .discover import discover
+from .publish import available, missing_html, publish, unpublish
 from .digest import build as build_digest
 from .digest import latest_digest, list_digests, surfacing_candidates, write as write_digest
 from .http import HttpClient
@@ -533,6 +534,79 @@ def _lookup(config: Config, name: str) -> Company:
         # unknown name is a normal input rather than an error.
         return Company(name=name)
     return company
+
+
+# ---- publish -------------------------------------------------------------
+
+
+@main.command("publish")
+@click.option("--out", type=click.Path(path_type=Path), default=None, help="Where to write (default: <repo>/jobhunt).")
+@click.option("--limit", type=int, default=None, help="Publish only the N most recent digests.")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt (for scripts).")
+@pass_ctx
+def publish_cmd(ctx: Context, out: Path | None, limit: int | None, yes: bool) -> None:
+    """Copy rendered digests into the public site directory.
+
+    Separate from ``run`` on purpose: this is the step that makes a digest
+    world-readable, and it should be something you asked for rather than something
+    that happened. Only already-rendered HTML digests are copied — nothing here reads
+    the database, the profile, or your resume.
+    """
+    site_dir = out or ctx.config.site_dir
+    ready = available(ctx.config.digest_dir)
+
+    if not ready:
+        pending = missing_html(ctx.config.digest_dir)
+        if pending:
+            raise click.ClickException(
+                f"{len(pending)} digest(s) exist but only as Markdown. "
+                "Re-run with `jobhunt run --format html` to render one for publishing."
+            )
+        raise click.ClickException(f"no digests to publish in {ctx.config.digest_dir}")
+
+    count = len(ready) if limit is None else min(limit, len(ready))
+    if not yes:
+        click.echo(
+            f"About to publish {count} digest(s) to {site_dir}.\n"
+            "These pages become public and search-indexable: they name the employers "
+            "being tracked, the compensation sought, and the assessment behind each "
+            "match."
+        )
+        click.confirm("Continue?", abort=True)
+
+    result = publish(ctx.config.digest_dir, site_dir, limit=limit)
+
+    click.echo(f"published {result.count} digest(s) → {site_dir}")
+    if result.index:
+        click.echo(f"index: {result.index}")
+    for stem in result.skipped:
+        click.secho(
+            f"  ⚠ {stem} has no HTML — re-run that day with --format html to include it",
+            fg="yellow",
+        )
+    click.echo("\nNot live yet — commit and push the site directory to publish.")
+
+
+@main.command("unpublish")
+@click.option("--out", type=click.Path(path_type=Path), default=None, help="Where to clear (default: <repo>/jobhunt).")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+@pass_ctx
+def unpublish_cmd(ctx: Context, out: Path | None, yes: bool) -> None:
+    """Remove every published digest and the index."""
+    site_dir = out or ctx.config.site_dir
+    if not site_dir.is_dir():
+        click.echo(f"nothing published at {site_dir}")
+        return
+
+    if not yes:
+        click.confirm(f"Remove published digests from {site_dir}?", abort=True)
+
+    removed = unpublish(site_dir)
+    click.echo(f"removed {removed} file(s) from {site_dir}")
+    click.echo(
+        "Commit and push to take them off the site. Anything already crawled or "
+        "archived elsewhere is outside the repo's control."
+    )
 
 
 # ---- sources -------------------------------------------------------------

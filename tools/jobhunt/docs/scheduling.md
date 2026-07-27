@@ -105,6 +105,35 @@ a file. It runs the identical commands, so the trust properties are the same.
 
 ---
 
+## Publishing on a schedule
+
+The digest reaches the site only when `jobhunt publish` runs and the result is
+committed. To have the weekday run do that too, extend the command:
+
+```bash
+cd /path/to/Kayshewa.github.io/tools/jobhunt \
+  && uv run jobhunt --quiet run --format html \
+  && uv run jobhunt publish --yes \
+  && cd /path/to/Kayshewa.github.io \
+  && git add jobhunt \
+  && git diff --cached --quiet || (git commit -m "publish digest $(date +%F)" && git push)
+```
+
+Notes:
+
+- `--format html` is required; `publish` copies the rendered HTML and won't invent it
+  from Markdown.
+- `--yes` skips the confirmation prompt, which no cron job can answer. It is the flag
+  that turns publishing into an unattended action — worth a moment's thought before
+  adding it, because after this every weekday morning puts a new public page up.
+- The `git diff --cached --quiet ||` guard keeps a no-new-roles day from producing an
+  empty commit.
+- Chaining with `&&` means a failed run never publishes a stale or partial digest.
+- This needs push credentials available to cron. An SSH key with no passphrase, or a
+  credential helper — the API key rules apply here too, so nothing in the repo.
+
+`jobhunt unpublish --yes` followed by a commit takes it all down again.
+
 ## Verifying a schedule
 
 ```bash
